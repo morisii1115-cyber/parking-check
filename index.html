@@ -555,7 +555,8 @@ async function startLive(){
  // 外部データに届くかの確認(結果は画面下に表示)
  idxP=loadIndex();
  kidxP=loadKIndex().then(()=>{if(kindex)$('mapNote').insertAdjacentHTML('beforeend',' / 規制: 公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」'+esc(kmeta.month||'')+'を加工して作成')});
- locate();
+ const qll=(new URLSearchParams(location.search).get('ll')||'').split(',').map(Number);
+ if(qll.length===2&&qll.every(isFinite)){MAP.go(qll[0],qll[1]);runLive(qll[0],qll[1])}else locate();
 }
 function setLayer(photo){if(!MAP)return;MAP.photo(photo);$('lyMap').setAttribute('aria-pressed',!photo);$('lyPhoto').setAttribute('aria-pressed',photo)}
 $('lyMap').addEventListener('click',()=>setLayer(false));$('lyPhoto').addEventListener('click',()=>setLayer(true));
