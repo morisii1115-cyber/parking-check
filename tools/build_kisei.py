@@ -24,17 +24,41 @@ def get(url):
         return r.read()
 
 
+def exists(url):
+    try:
+        req = urllib.request.Request(url, headers=UA, method="HEAD")
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
 def zip_urls(prefs):
-    html = get(PAGE).decode("utf-8", "replace")
-    out = {}
-    for p in prefs:
-        m = re.search(r'href="(/d/opendata/(\d+)/typeD_%s\.zip)"' % p, html)
-        if not m:
-            raise SystemExit("ZIPのリンクが見つかりません: " + p)
-        out[p] = (BASE + m.group(1), m.group(2))
-    mm = re.search(r"「交通規制情報」\s*\((\d{4})年(\d{1,2})月分\)", html)
-    month = f"{mm.group(1)}年{int(mm.group(2))}月分" if mm else ""
-    return out, month
+    """ZIPは /d/opendata/<更新日時>/typeD_<県>.zip に置かれる。ページのリンクはスクリプトで
+    作られるため、ページに見つからなければ今月・先月の1〜15日0時の更新日時を順に試す。"""
+    stamp = None
+    try:
+        html = get(PAGE).decode("utf-8", "replace")
+        m = re.search(r"/d/opendata/(\d{12})/typeD_", html)
+        if m:
+            stamp = m.group(1)
+    except Exception as e:
+        print("ページ取得失敗:", e)
+    if not stamp:
+        t = time.gmtime(time.time() + 9 * 3600)
+        months = [(t.tm_year, t.tm_mon), (t.tm_year - (t.tm_mon == 1), 12 if t.tm_mon == 1 else t.tm_mon - 1)]
+        for y, mo in months:
+            for d in range(1, 16):
+                cand = f"{y:04d}{mo:02d}{d:02d}0000"
+                if exists(f"{BASE}/d/opendata/{cand}/typeD_{prefs[0]}.zip"):
+                    stamp = cand
+                    break
+            if stamp:
+                break
+    if not stamp:
+        raise SystemExit("JARTICのZIPが見つかりません")
+    out = {p: (f"{BASE}/d/opendata/{stamp}/typeD_{p}.zip", stamp) for p in prefs}
+    return out, f"{stamp[:4]}年{int(stamp[4:6])}月{int(stamp[6:8])}日更新"
 
 
 def cell(row, no):
