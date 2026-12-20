@@ -454,11 +454,11 @@ function parkHtml(){
  const now=toMin($('tm').value||'12:00'),dow=new Date().getDay();
  return'<h3>近くの白枠・駐車可の区間</h3><div class="near">'+nearList.map((it,i)=>{const r=it.r,o=r.o||[];
   const on=(!o.length||o.some(s=>slotOn(s,now,dow)))&&!(r.x||[]).some(s=>!s.v&&slotOn(s,now,dow));
-  const when=o.filter(s=>s.t||s.w).map(s=>(s.w?WD[s.w]||'':'')+(s.t?hm(s.t[0])+'〜'+hm(s.t[1]):'')).join('、')||'時間の指定なし';
+  const when=o.filter(s=>s.t||s.w).map(s=>(s.w?WD[s.w]||'':'')+(s.t?hm(s.t[0])+'〜'+hm(s.t[1]):'')).filter(Boolean).join('、')||'時間の指定なし';
   const kind=r.c===72?'白枠':r.c===70?'駐車可':'停車可';
   return`<button data-near="${i}"><b>${kind}・直線で約${Math.round(it.d)}m</b><b class="${on?'on':'off'}">${on?'いま時間内':'いま時間外'}</b><em>${esc(when+exTxt(r))}${r.m?'・上限'+r.m+'分':''}${r.k?'・'+esc(r.k):''}。タップで地図をそこへ移して判定</em></button>`}).join('')+'</div><p class="note">距離は直線です。枠の数や空きはデータにありません。</p>';
 }
-const exTxt=r=>{const t=(r.x||[]).filter(s=>!s.v&&(s.t||s.w)).map(s=>(s.w?WD[s.w]||'':'')+(s.t?hm(s.t[0])+'〜'+hm(s.t[1]):'')).join('、');return t?'('+t+'は除く)':''};
+const exTxt=r=>{const t=(r.x||[]).filter(s=>!s.v&&(s.t||s.w)).map(s=>(s.w?WD[s.w]||'':'')+(s.t?hm(s.t[0])+'〜'+hm(s.t[1]):'')).filter(Boolean).join('、');return t?'('+t+'は除く)':''};
 const hm=v=>String(Math.floor(v/100)).padStart(2,'0')+':'+String(v%100).padStart(2,'0');
 const WD={1:'土日',2:'土日休日',3:'日曜休日',4:'土曜',5:'日曜',6:'休日'};
 function dayOk(w,dow){if(!w||w===99)return true;return{1:dow===0||dow===6,2:dow===0||dow===6,3:dow===0,4:dow===6,5:dow===0,6:dow===0}[w]??true}
@@ -467,7 +467,7 @@ function regFeats(list){
  const now=toMin($('tm').value||'12:00'),dow=new Date().getDay(),out=[];
  for(const it of list){if(!it.hit)continue;const r=it.r;
   const o=r.o||[],active=(!o.length||o.some(s=>slotOn(s,now,dow)))&&!(r.x||[]).some(s=>!s.v&&slotOn(s,now,dow));
-  const when=o.filter(s=>s.t||s.w).map(s=>(s.w?WD[s.w]||'':'')+(s.t?hm(s.t[0])+'〜'+hm(s.t[1]):'')).join('、');
+  const when=o.filter(s=>s.t||s.w).map(s=>(s.w?WD[s.w]||'':'')+(s.t?hm(s.t[0])+'〜'+hm(s.t[1]):'')).filter(Boolean).join('、');
   let label=(RNAME[r.c]||'規制')+'の標識の区間'+(when?'('+when+')':'(終日)')+exTxt(r);
   if(r.k)label+='。条件: '+r.k;if((r.x||[]).some(s=>s.v))label+='。除外の車種あり';
   const f={k:'reg',code:r.c,active,label,d:it.d,s:{t:'pt',x:0,y:0}};
