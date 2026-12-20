@@ -111,12 +111,12 @@ pre,.scroll{overflow-x:auto}
 </div>
 <div id="mapbox">
 <div id="layerBar" hidden><button id="lyMap" aria-pressed="true">地図</button><button id="lyPhoto" aria-pressed="false">航空写真</button><button id="lyPark" aria-pressed="true">停められる所</button></div>
-<p class="note" id="parkNote" hidden><b style="color:#1e50a2">青の太線</b>は白枠(時間制限駐車区間)、<b style="color:#1f8a4c">緑の太線</b>は標識で駐車・停車が認められた区間です。区間の中でも交差点や横断歩道の近くなど法律で禁止の場所があり、データにない規制もあるので、現地の標識と枠で確かめてください。</p>
 <div id="live"></div>
 <svg id="demo" viewBox="-2 -17 104 48" role="img" aria-label="サンプルの街区。道路をタップすると車を置いて判定します"></svg>
 </div>
 <p class="note" id="mapNote">道路をタップすると、そこに車を置いて判定します。</p>
 <p class="note" id="diag"></p>
+<p class="note" id="parkNote" hidden><b style="color:#1e50a2">青の太線</b>は白枠(時間制限駐車区間)、<b style="color:#1f8a4c">緑の太線</b>は標識で駐車・停車が認められた区間です。区間の中でも交差点や横断歩道の近くなど法律で禁止の場所があり、データにない規制もあるので、現地の標識と枠で確かめてください。</p>
 </div>
 
 <div>
@@ -456,8 +456,9 @@ function parkHtml(){
   const on=(!o.length||o.some(s=>slotOn(s,now,dow)))&&!(r.x||[]).some(s=>!s.v&&slotOn(s,now,dow));
   const when=o.filter(s=>s.t||s.w).map(s=>(s.w?WD[s.w]||'':'')+(s.t?hm(s.t[0])+'〜'+hm(s.t[1]):'')).join('、')||'時間の指定なし';
   const kind=r.c===72?'白枠':r.c===70?'駐車可':'停車可';
-  return`<button data-near="${i}"><b>${kind}・直線で約${Math.round(it.d)}m</b><b class="${on?'on':'off'}">${on?'いま時間内':'いま時間外'}</b><em>${esc(when)}${r.m?'・上限'+r.m+'分':''}${r.k?'・'+esc(r.k):''}。タップで地図をそこへ移して判定</em></button>`}).join('')+'</div><p class="note">距離は直線です。枠の数や空きはデータにありません。</p>';
+  return`<button data-near="${i}"><b>${kind}・直線で約${Math.round(it.d)}m</b><b class="${on?'on':'off'}">${on?'いま時間内':'いま時間外'}</b><em>${esc(when+exTxt(r))}${r.m?'・上限'+r.m+'分':''}${r.k?'・'+esc(r.k):''}。タップで地図をそこへ移して判定</em></button>`}).join('')+'</div><p class="note">距離は直線です。枠の数や空きはデータにありません。</p>';
 }
+const exTxt=r=>{const t=(r.x||[]).filter(s=>!s.v&&(s.t||s.w)).map(s=>(s.w?WD[s.w]||'':'')+(s.t?hm(s.t[0])+'〜'+hm(s.t[1]):'')).join('、');return t?'('+t+'は除く)':''};
 const hm=v=>String(Math.floor(v/100)).padStart(2,'0')+':'+String(v%100).padStart(2,'0');
 const WD={1:'土日',2:'土日休日',3:'日曜休日',4:'土曜',5:'日曜',6:'休日'};
 function dayOk(w,dow){if(!w||w===99)return true;return{1:dow===0||dow===6,2:dow===0||dow===6,3:dow===0,4:dow===6,5:dow===0,6:dow===0}[w]??true}
@@ -467,7 +468,7 @@ function regFeats(list){
  for(const it of list){if(!it.hit)continue;const r=it.r;
   const o=r.o||[],active=(!o.length||o.some(s=>slotOn(s,now,dow)))&&!(r.x||[]).some(s=>!s.v&&slotOn(s,now,dow));
   const when=o.filter(s=>s.t||s.w).map(s=>(s.w?WD[s.w]||'':'')+(s.t?hm(s.t[0])+'〜'+hm(s.t[1]):'')).join('、');
-  let label=(RNAME[r.c]||'規制')+'の標識の区間'+(when?'('+when+')':'(終日)');
+  let label=(RNAME[r.c]||'規制')+'の標識の区間'+(when?'('+when+')':'(終日)')+exTxt(r);
   if(r.k)label+='。条件: '+r.k;if((r.x||[]).some(s=>s.v))label+='。除外の車種あり';
   const f={k:'reg',code:r.c,active,label,d:it.d,s:{t:'pt',x:0,y:0}};
   if(r.c===72){const s0=o.find(s=>s.t);f.from=s0?hm(s0.t[0]):'00:00';f.to=s0?hm(s0.t[1]):'24:00';f.max=r.m?r.m+'分':'表示の時間';f.fee='料金は現地表示'}
