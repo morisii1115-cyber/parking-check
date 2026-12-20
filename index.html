@@ -177,7 +177,7 @@ pre,.scroll{overflow-x:auto}
 <li>claude.aiの中では現在地・外部の地図・外部データの取得が止められるため、架空のサンプル街区で判定の動きを見せています。</li>
 <li>https のサーバーに置くと、現在地・ベクトル地図・OpenStreetMapのデータで動く作りです。スマホにファイルとして保存して開く方法では、地図とデータが読めませんでした。</li>
 <li>交差点・横断歩道・バス停・消火栓・踏切・車庫の出入口は、東京23区と市川市の分を月1回作ってページに内蔵しています。範囲外の場所は公開サーバーに問い合わせます。</li>
-<li>JARTICの規制データは、変換して <code>jartic.geojson</code> として同じ場所に置くと読み込みます(まだ入れていません)。</li>
+<li>標識の規制(駐車禁止・駐停車禁止・白枠など)は、JARTICの交通規制情報(東京都・千葉県)から東京23区と市川市の分を月1回取り込んでいます。地図上の色の線は、赤が駐停車禁止、橙が駐車禁止、青が白枠、緑が駐車可・停車可の区間です。祝日は判定に入れていません。</li>
 </ul>
 <h3>確認した資料</h3>
 <ul class="chk" id="refs"></ul>
@@ -242,6 +242,12 @@ function judge(car,feats,opt){
    if(d<=r.th)hits.push({lv:r.lv,t:r.txt,law:r.law,d});
    else if(d<=r.th+margin)hits.push({lv:'yel',t:r.name+'が近い(地図データの位置は数mずれるため現地で確認)',law:r.law,d});
   }else if(f.k==='tl'&&d===0){tl=f}
+  else if(f.k==='reg'){
+   if(f.code===72){if(f.active)tl=f;else hits.push({lv:'yel',t:f.label+'(いまは時間外。時間外は区間の規制に従う)',law:'49条',d:f.d||0})}
+   else if(f.code===65)hits.push(f.active?{lv:'red',t:f.label,law:'44条1項(標識)',d:f.d||0}:{lv:'yel',t:f.label+'。いまは時間外',law:'',d:f.d||0});
+   else if(f.code===115)hits.push(f.active?{lv:'org',t:f.label,law:'45条1項(標識)',d:f.d||0,np:1}:{lv:'yel',t:f.label+'。いまは時間外',law:'',d:f.d||0});
+   else hits.push({lv:'blu',t:f.label,law:'',d:f.d||0});
+  }
   else if((f.k==='sign_np'||f.k==='sign_ns')&&d===0){
    const active=!f.from||inT(now,toMin(f.from),toMin(f.to));
    const lab=(f.k==='sign_ns'?'駐停車禁止':'駐車禁止')+'の標識'+(f.from?`(${f.from}〜${f.to})`:'(終日)');
@@ -249,7 +255,8 @@ function judge(car,feats,opt){
    else hits.push({lv:'yel',t:lab+'の区間。いまは時間外',law:'',d:0});
   }
  }
- hits.sort((a,b)=>({red:0,org:1,yel:2}[a.lv]-{red:0,org:1,yel:2}[b.lv])||a.d-b.d);
+ if(tl&&(!tl.from||inT(now,toMin(tl.from),toMin(tl.to))))for(const h of hits)if(h.np){h.lv='yel';h.t+='。白枠の中はメーター・チケットで駐車でき、枠の外は駐車禁止'}
+ const ORD={red:0,org:1,yel:2,blu:3};hits.sort((a,b)=>(ORD[a.lv]-ORD[b.lv])||a.d-b.d);
  const red=hits.some(h=>h.lv==='red'),org=hits.some(h=>h.lv==='org');
  let v;
  if(red)v={c:'v-red',ic:'ns',h:'駐停車禁止',p:'停車もできません。人の乗り降りや荷物の積み下ろしもダメです。',fine:0};
@@ -346,7 +353,7 @@ $('demo').addEventListener('click',e=>{
 });
 
 /* ---------- 実地図モード(スマホで開いたとき・サーバーに置いたとき) ---------- */
-let live=false,lastLL=null,jartic=null,lastFeats=null;
+let live=false,lastLL=null,lastFeats=null;
 const STYLE='https://tiles.openfreemap.org/styles/liberty';
 const ROADS='^(trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)$';
 const EPS=['https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
@@ -403,16 +410,42 @@ async function localFeats(lat,lon){
  for(const t of await Promise.all(have.map(loadTile)))for(const k in KIND)for(const [la,lo] of(t[k]||[])){const p=P(la,lo);if(Math.hypot(p.x,p.y)<=70)feats.push({k:KIND[k],s:{t:'pt',x:p.x,y:p.y},ll:[lo,la]})}
  return feats;
 }
-function jarticFeats(lat,lon){
- // jartic.geojson: LineString/Point、properties.code(65駐停車禁止,115駐車禁止,72時間制限駐車区間)、from/to/max/fee(任意)
- if(!jartic)return[];const P=toM(lat,lon),out=[];
- for(const f of jartic.features||[]){
-  const c=+(f.properties?.code),g=f.geometry;if(!g||![65,115,72].includes(c))continue;
-  const pts=g.type==='Point'?[g.coordinates]:g.type==='LineString'?g.coordinates:[];
-  let near=Infinity;for(let i=0;i<pts.length;i++){const a=P(pts[i][1],pts[i][0]);const b=i+1<pts.length?P(pts[i+1][1],pts[i+1][0]):a;near=Math.min(near,segD(a,b))}
-  if(near>8)continue;const pr=f.properties||{},s={t:'pt',x:0,y:0};
-  if(c===72)out.push({k:'tl',s,from:pr.from||'00:00',to:pr.to||'24:00',max:pr.max||'表示の時間',fee:pr.fee||'料金は現地表示'});
-  else out.push({k:c===65?'sign_ns':'sign_np',s,from:pr.from,to:pr.to});
+/* 標識の規制(JARTIC「交通規制情報」を加工して作成): data/k/ のタイル */
+let kindex=null,kmeta={},kidxP=Promise.resolve(),lastRegs=[];const kcache=new Map();
+const RNAME={65:'駐停車禁止',115:'駐車禁止',72:'時間制限駐車区間(白枠)',70:'駐車可',71:'停車可'};
+const RCOL={65:'#d7261e',115:'#e06a00',72:'#1e50a2',70:'#1f8a4c',71:'#1f8a4c'};
+async function loadKIndex(){try{const r=await fetch('data/k/index.json',{cache:'no-cache'});if(!r.ok)return;kmeta=await r.json();kindex=new Set(kmeta.tiles||[])}catch(e){}}
+function loadKTile(key){if(!kcache.has(key))kcache.set(key,fetch('data/k/'+key+'.json').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).catch(e=>{kcache.delete(key);throw e}));return kcache.get(key)}
+const inPoly=(pts)=>{let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if((a.y>0)!==(b.y>0)&&0<(b.x-a.x)*(0-a.y)/(b.y-a.y)+a.x)c=!c}return c};
+async function kiseiNear(lat,lon){
+ if(!kindex)return[];
+ const keys=new Set();for(const dy of[-0.0015,0,0.0015])for(const dx of[-0.0018,0,0.0018])keys.add(Math.floor((lat+dy)*100)+'_'+Math.floor((lon+dx)*100));
+ const have=[...keys].filter(k=>kindex.has(k)),P=toM(lat,lon),seen=new Set(),out=[];
+ for(const t of await Promise.all(have.map(loadKTile)))for(const r of t){
+  const id=r.c+JSON.stringify(r.g[0].slice(0,2))+(r.n||'');if(seen.has(id))continue;seen.add(id);
+  let d=Infinity,near=Infinity;
+  for(const part of r.g){const m=part.map(q=>P(q[0],q[1]));
+   if(r.f===3&&m.length>2&&inPoly(m))d=0;
+   for(let i=0;i<m.length;i++){const e=segD(m[i],m[Math.min(i+1,m.length-1)]);if(r.f!==3)d=Math.min(d,e);near=Math.min(near,e)}}
+  if(near<=150)out.push({r,d,draw:true});
+  if(d<=10)out[out.length-1].hit=true;
+ }
+ return out;
+}
+const hm=v=>String(Math.floor(v/100)).padStart(2,'0')+':'+String(v%100).padStart(2,'0');
+const WD={1:'土日',2:'土日休日',3:'日曜休日',4:'土曜',5:'日曜',6:'休日'};
+function dayOk(w,dow){if(!w||w===99)return true;return{1:dow===0||dow===6,2:dow===0||dow===6,3:dow===0,4:dow===6,5:dow===0,6:dow===0}[w]??true}
+function slotOn(s,now,dow){return(!s.t||inT(now,Math.floor(s.t[0]/100)*60+s.t[0]%100,Math.floor(s.t[1]/100)*60+s.t[1]%100))&&dayOk(s.w,dow)}
+function regFeats(list){
+ const now=toMin($('tm').value||'12:00'),dow=new Date().getDay(),out=[];
+ for(const it of list){if(!it.hit)continue;const r=it.r;
+  const o=r.o||[],active=(!o.length||o.some(s=>slotOn(s,now,dow)))&&!(r.x||[]).some(s=>!s.v&&slotOn(s,now,dow));
+  const when=o.filter(s=>s.t||s.w).map(s=>(s.w?WD[s.w]||'':'')+(s.t?hm(s.t[0])+'〜'+hm(s.t[1]):'')).join('、');
+  let label=(RNAME[r.c]||'規制')+'の標識の区間'+(when?'('+when+')':'(終日)');
+  if(r.k)label+='。条件: '+r.k;if((r.x||[]).some(s=>s.v))label+='。除外の車種あり';
+  const f={k:'reg',code:r.c,active,label,d:it.d,s:{t:'pt',x:0,y:0}};
+  if(r.c===72){const s0=o.find(s=>s.t);f.from=s0?hm(s0.t[0]):'00:00';f.to=s0?hm(s0.t[1]):'24:00';f.max=r.m?r.m+'分':'表示の時間';f.fee='料金は現地表示'}
+  out.push(f);
  }
  return out;
 }
@@ -442,6 +475,9 @@ const vectorMap={
   const col=['match',['get','lv'],'red',COL.red,COL.org];
   m.addLayer({id:'zones-f',type:'fill',source:'zones',paint:{'fill-color':col,'fill-opacity':.22}});
   m.addLayer({id:'zones-l',type:'line',source:'zones',paint:{'line-color':col,'line-width':1.5}});
+  m.addSource('regs',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  m.addLayer({id:'regs-f',type:'fill',source:'regs',filter:['==',['get','f'],3],paint:{'fill-color':['get','col'],'fill-opacity':.07}});
+  m.addLayer({id:'regs-l',type:'line',source:'regs',paint:{'line-color':['get','col'],'line-width':5,'line-opacity':.75}});
   m.addLayer({id:'fpts-c',type:'circle',source:'fpts',paint:{'circle-radius':5,'circle-color':col,'circle-stroke-color':'#fff','circle-stroke-width':1.5}});
   m.addLayer({id:'fpts-t',type:'symbol',source:'fpts',layout:{'text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':12,'text-offset':[0,1.2],'text-anchor':'top'},paint:{'text-color':'#141a22','text-halo-color':'#fff','text-halo-width':1.5}});
   m.on('click',e=>runLive(e.lngLat.lat,e.lngLat.lng));
@@ -453,6 +489,10 @@ const vectorMap={
    fc.features.push({type:'Feature',properties:{lv:r.lv},geometry:{type:'Polygon',coordinates:[circle(f.ll[0],f.ll[1],r.th)]}});
    pts.features.push({type:'Feature',properties:{lv:r.lv,name:r.name},geometry:{type:'Point',coordinates:f.ll}})}
   this.m.getSource('zones').setData(fc);this.m.getSource('fpts').setData(pts)},
+ regs(list){const fc={type:'FeatureCollection',features:[]};
+  for(const it of list)for(const part of it.r.g){const co=part.map(q=>[q[1],q[0]]);if(co.length<2)continue;
+   fc.features.push({type:'Feature',properties:{col:RCOL[it.r.c]||'#666',f:it.r.f},geometry:it.r.f===3&&co.length>2?{type:'Polygon',coordinates:[co]}:{type:'LineString',coordinates:co}})}
+  this.m.getSource('regs').setData(fc)},
  photo(on){this.m.setLayoutProperty('photo','visibility',on?'visible':'none')},
  go(lat,lon){this.m.jumpTo({center:[lon,lat],zoom:18})},
  resize(){this.m.resize()}
@@ -464,7 +504,7 @@ const rasterMap={
   const m=L.map('live',{zoomControl:true}).setView([35.6812,139.7671],16);this.m=m;
   this.base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxNativeZoom:19,maxZoom:20,attribution:'© OpenStreetMap contributors'}).addTo(m);
   this.ph=L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',{maxNativeZoom:18,maxZoom:20,attribution:'地理院タイル(写真)'});
-  this.g=L.layerGroup().addTo(m);
+  this.rg=L.layerGroup().addTo(m);this.g=L.layerGroup().addTo(m);
   m.on('click',e=>runLive(e.latlng.lat,e.latlng.lng));
   $('mapNote').innerHTML='地図: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors / 写真: <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
  },
@@ -472,6 +512,8 @@ const rasterMap={
  zones(feats){this.g.clearLayers();for(const f of feats){const r=RULES[f.k];if(!r||!f.ll)continue;const c=COL[r.lv]||COL.org;
   L.circle([f.ll[1],f.ll[0]],{radius:r.th,color:c,weight:1.5,fillColor:c,fillOpacity:.22}).addTo(this.g);
   L.circleMarker([f.ll[1],f.ll[0]],{radius:5,color:'#fff',weight:1.5,fillColor:c,fillOpacity:1}).bindTooltip(r.name,{permanent:true,direction:'bottom',offset:[0,6]}).addTo(this.g)}},
+ regs(list){this.rg.clearLayers();for(const it of list)for(const part of it.r.g){if(part.length<2)continue;const c=RCOL[it.r.c]||'#666';
+  (it.r.f===3&&part.length>2?L.polygon(part,{color:c,weight:3,fillOpacity:.07}):L.polyline(part,{color:c,weight:6,opacity:.75})).addTo(this.rg)}},
  photo(on){if(on){this.m.removeLayer(this.base);this.ph.addTo(this.m)}else{this.m.removeLayer(this.ph);this.base.addTo(this.m)}},
  go(lat,lon){this.m.setView([lat,lon],18)},
  resize(){this.m.invalidateSize()}
@@ -479,9 +521,10 @@ const rasterMap={
 let MAP=null;
 function judgeLive(){
  if(!lastFeats)return;
- const all=lastFeats.concat(jarticFeats(...lastLL));
+ const all=lastFeats.concat(regFeats(lastRegs));
  renderResult(judge({x1:0,y1:0,x2:0,y2:0},all,{time:$('tm').value,est:true}),true);
- if(!jartic)$('result').insertAdjacentHTML('beforeend','<p class="note">標識の規制データ(JARTIC)はまだ入れていないため、標識の区間は判定に入っていません。</p>');
+ if(!kindex)$('result').insertAdjacentHTML('beforeend','<p class="note">標識の規制データを読み込めなかったため、標識の区間は判定に入っていません。</p>');
+ else if(!lastRegs.some(x=>x.hit))$('result').insertAdjacentHTML('beforeend','<p class="note">この地点に標識の規制区間のデータはありません(データにない規制もあります)。</p>');
 }
 async function runLive(lat,lon){
  lastLL=[lat,lon];lastFeats=null;MAP.marker(lat,lon);
@@ -492,7 +535,9 @@ async function runLive(lat,lon){
   try{await idxP;feats=await localFeats(lat,lon)}catch(e){diag('内蔵データ: '+e.message)}
   if(!feats){feats=osmFeats(await overpass(lat,lon),lat,lon);src='外部サーバー'}
   if(lastLL[0]!==lat||lastLL[1]!==lon)return;
-  lastFeats=feats;MAP.zones(lastFeats);judgeLive();
+  try{await kidxP;lastRegs=await kiseiNear(lat,lon)}catch(e){lastRegs=[];diag('規制データ: '+e.message)}
+  if(lastLL[0]!==lat||lastLL[1]!==lon)return;
+  lastFeats=feats;MAP.zones(lastFeats);MAP.regs(lastRegs);judgeLive();
   $('result').insertAdjacentHTML('beforeend',`<p class="note">周辺データ: ${esc(src)}・${((performance.now()-t0)/1000).toFixed(1)}秒</p>`);
  }catch(err){$('result').innerHTML=`<p class="note">周辺データを取得できませんでした(${esc(err.message)})。</p>`;diag('周辺データ: '+err.message)}
 }
@@ -509,7 +554,7 @@ async function startLive(){
  }
  // 外部データに届くかの確認(結果は画面下に表示)
  idxP=loadIndex();
- fetch('jartic.geojson').then(r=>r.ok?r.json():null).then(j=>{if(j){jartic=j;$('mapNote').insertAdjacentHTML('beforeend',' / 規制: JARTIC交通規制情報を加工して作成')}}).catch(()=>{});
+ kidxP=loadKIndex().then(()=>{if(kindex)$('mapNote').insertAdjacentHTML('beforeend',' / 規制: 公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」'+esc(kmeta.month||'')+'を加工して作成')});
  locate();
 }
 function setLayer(photo){if(!MAP)return;MAP.photo(photo);$('lyMap').setAttribute('aria-pressed',!photo);$('lyPhoto').setAttribute('aria-pressed',photo)}
