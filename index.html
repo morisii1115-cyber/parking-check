@@ -80,7 +80,7 @@ pre,.scroll{overflow-x:auto}
 .near button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;text-align:left;width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:14px "Noto Sans JP";color:var(--ink);cursor:pointer;min-height:44px}
 .near button em{font-style:normal;color:var(--sub);font-size:13px;grid-column:1/-1}
 .near b.on{color:var(--grn)}.near b.off{color:var(--sub)}
-#layerBar button{border:0;background:transparent;color:var(--ink);font:700 14px "Noto Sans JP";padding:0 14px;min-height:40px;cursor:pointer}
+#layerBar button{border:0;background:transparent;color:var(--ink);font:700 14px "Noto Sans JP";padding:0 11px;min-height:40px;cursor:pointer}
 #layerBar button[aria-pressed=true]{background:var(--blue);color:#fff}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--sub)}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -110,13 +110,15 @@ pre,.scroll{overflow-x:auto}
 <label class="f">時刻<input type="time" id="tm"></label>
 </div>
 <div id="mapbox">
-<div id="layerBar" hidden><button id="lyMap" aria-pressed="true">地図</button><button id="lyPhoto" aria-pressed="false">航空写真</button><button id="lyPark" aria-pressed="true">停められる所</button></div>
+<div id="layerBar" hidden><button id="lyMap" aria-pressed="true">地図</button><button id="lyPhoto" aria-pressed="false">航空写真</button><button id="lyPark" aria-pressed="true">停められる所</button><button id="lyFree" aria-pressed="false">標識なし</button></div>
 <div id="live"></div>
 <svg id="demo" viewBox="-2 -17 104 48" role="img" aria-label="サンプルの街区。道路をタップすると車を置いて判定します"></svg>
 </div>
 <p class="note" id="mapNote">道路をタップすると、そこに車を置いて判定します。</p>
 <p class="note" id="diag"></p>
 <p class="note" id="parkNote" hidden><b style="color:#1e50a2">青の太線</b>は白枠(時間制限駐車区間)、<b style="color:#1f8a4c">緑の太線</b>は標識で駐車・停車が認められた区間です。区間の中でも交差点や横断歩道の近くなど法律で禁止の場所があり、データにない規制もあるので、現地の標識と枠で確かめてください。</p>
+<div class="note" id="freeNote" hidden><p><b style="color:#9a7400;background:#fff3a8;padding:0 3px">黄色の線</b>は、標識データに駐車の規制がない区間です。交差点・横断歩道・バス停・踏切・消火栓・車庫の出入口の近く(法律の距離に地図の誤差を足した範囲)は除いています。<b>停めてよいという意味ではありません。</b><span id="freeMsg"></span></p>
+<ul><li>車の右側に3.5m以上の余地が要ります(45条2項)。狭い道は停められません。</li><li>路側帯のある道は、白線1本で幅0.75mを超えるときだけ中に入り、左に0.75m以上空けます(47条3項)。二重線や破線つきの路側帯には入れません。</li><li>同じ場所に昼12時間以上・夜8時間以上停めると、車庫法(保管場所法)の違反です。</li><li>データに載っていない標識もあります。坂の頂上付近・急な坂も駐停車禁止です。現地の標識で確かめてください。</li></ul></div>
 </div>
 
 <div>
@@ -508,6 +510,10 @@ const vectorMap={
   m.addSource('park',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   m.addLayer({id:'park-glow',type:'line',source:'park',layout:{'line-cap':'round'},paint:{'line-color':['get','col'],'line-width':['interpolate',['linear'],['zoom'],12,4,17,16],'line-opacity':.25}});
   m.addLayer({id:'park-l',type:'line',source:'park',layout:{'line-cap':'round'},paint:{'line-color':['get','col'],'line-width':['interpolate',['linear'],['zoom'],12,2,17,7]}});
+  m.addSource('free',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  m.addLayer({id:'free-case',type:'line',source:'free',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#b38a00','line-width':['interpolate',['linear'],['zoom'],15,5,18,12],'line-opacity':.55}},'park-glow');
+  m.addLayer({id:'free-l',type:'line',source:'free',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#ffe45c','line-width':['interpolate',['linear'],['zoom'],15,3,18,8]}},'park-glow');
+  m.on('moveend',queueFree);
   m.addLayer({id:'fpts-c',type:'circle',source:'fpts',paint:{'circle-radius':5,'circle-color':col,'circle-stroke-color':'#fff','circle-stroke-width':1.5}});
   m.addLayer({id:'fpts-t',type:'symbol',source:'fpts',layout:{'text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':12,'text-offset':[0,1.2],'text-anchor':'top'},paint:{'text-color':'#141a22','text-halo-color':'#fff','text-halo-width':1.5}});
   m.on('click',e=>runLive(e.lngLat.lat,e.lngLat.lng));
@@ -525,6 +531,9 @@ const vectorMap={
   this.m.getSource('regs').setData(fc)},
  park(recs){const fc={type:'FeatureCollection',features:[]};for(const r of recs)for(const part of r.g)if(part.length>1)fc.features.push({type:'Feature',properties:{col:r.c===72?'#1e50a2':'#1f8a4c'},geometry:{type:'LineString',coordinates:part.map(q=>[q[1],q[0]])}});this.m.getSource('park').setData(fc)},
  hi(on){for(const id of['park-glow','park-l'])this.m.setLayoutProperty(id,'visibility',on?'visible':'none');this.m.setPaintProperty('regs-l','line-opacity',on?.3:.75);this.m.setPaintProperty('regs-l','line-width',on?3:5)},
+ free(lines){this.m.getSource('free').setData({type:'FeatureCollection',features:lines.map(l=>({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:l.map(q=>[q[1],q[0]])}}))})},
+ bounds(){const b=this.m.getBounds();return{s:b.getSouth(),w:b.getWest(),n:b.getNorth(),e:b.getEast()}},
+ zoom(){return this.m.getZoom()},
  photo(on){this.m.setLayoutProperty('photo','visibility',on?'visible':'none')},
  go(lat,lon){this.m.jumpTo({center:[lon,lat],zoom:18})},
  resize(){this.m.resize()}
@@ -536,7 +545,7 @@ const rasterMap={
   const m=L.map('live',{zoomControl:true}).setView([35.6812,139.7671],16);this.m=m;
   this.base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxNativeZoom:19,maxZoom:20,attribution:'© OpenStreetMap contributors'}).addTo(m);
   this.ph=L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',{maxNativeZoom:18,maxZoom:20,attribution:'地理院タイル(写真)'});
-  this.cv=L.canvas({padding:.5});this.pg=L.layerGroup();this.rg=L.layerGroup().addTo(m);this.g=L.layerGroup().addTo(m);this.hiOn=true;
+  this.cv=L.canvas({padding:.5});m.createPane('freePane').style.zIndex=390;this.fcv=L.canvas({padding:.5,pane:'freePane'});this.fg=L.layerGroup().addTo(m);this.pg=L.layerGroup();m.on('moveend',queueFree);this.rg=L.layerGroup().addTo(m);this.g=L.layerGroup().addTo(m);this.hiOn=true;
   m.on('click',e=>runLive(e.latlng.lat,e.latlng.lng));
   $('mapNote').innerHTML='地図: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors / 写真: <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
  },
@@ -548,6 +557,9 @@ const rasterMap={
   (it.r.f===3&&part.length>2?L.polygon(part,{color:c,weight:2,fillOpacity:.05,opacity:h?.3:.75}):L.polyline(part,{color:c,weight:h?3:6,opacity:h?.3:.75})).addTo(this.rg)}},
  park(recs){this.pg.clearLayers();for(const r of recs)for(const part of r.g)if(part.length>1){const c=r.c===72?'#1e50a2':'#1f8a4c';L.polyline(part,{renderer:this.cv,color:c,weight:14,opacity:.22,lineCap:'round'}).addTo(this.pg);L.polyline(part,{renderer:this.cv,color:c,weight:6,opacity:1,lineCap:'round'}).addTo(this.pg)}},
  hi(on){this.hiOn=on;if(on)this.pg.addTo(this.m);else this.m.removeLayer(this.pg);if(lastRegs)this.regs(lastRegs)},
+ free(lines){this.fg.clearLayers();for(const l of lines){L.polyline(l,{renderer:this.fcv,color:'#b38a00',weight:9,opacity:.55,lineCap:'round',interactive:false}).addTo(this.fg);L.polyline(l,{renderer:this.fcv,color:'#ffe45c',weight:5,opacity:1,lineCap:'round',interactive:false}).addTo(this.fg)}},
+ bounds(){const b=this.m.getBounds();return{s:b.getSouth(),w:b.getWest(),n:b.getNorth(),e:b.getEast()}},
+ zoom(){return this.m.getZoom()},
  photo(on){if(on){this.m.removeLayer(this.base);this.ph.addTo(this.m)}else{this.m.removeLayer(this.ph);this.base.addTo(this.m)}},
  go(lat,lon){this.m.setView([lat,lon],18)},
  resize(){this.m.invalidateSize()}
@@ -598,6 +610,46 @@ async function startLive(){
 $('result').addEventListener('click',e=>{const b=e.target.closest('[data-near]');if(!b||!MAP)return;const it=nearList[+b.dataset.near];if(!it)return;MAP.go(it.at[0],it.at[1]);runLive(it.at[0],it.at[1]);$('mapbox').scrollIntoView({behavior:'smooth',block:'start'})});
 function setHi(on){HI=on;$('lyPark').setAttribute('aria-pressed',on);$('parkNote').hidden=!on;if(MAP&&MAP.hi)MAP.hi(on)}
 $('lyPark').addEventListener('click',()=>setHi(!HI));
+
+/* 標識なしの区間: 道路(data/w)から、規制(data/k)と法定距離の範囲(data/t)を除いた部分 */
+let windex=null,widxP=null,FREE=false,freeTimer=0,freeSeq=0;const wcache=new Map();
+async function loadWIndex(){try{const r=await fetch('data/w/index.json',{cache:'no-cache'});if(!r.ok)return;windex=new Set((await r.json()).tiles||[])}catch(e){}}
+function loadWTile(key){if(!wcache.has(key))wcache.set(key,fetch('data/w/'+key+'.json').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).catch(e=>{wcache.delete(key);throw e}));return wcache.get(key)}
+const FREE_R={j:11,c:8,b:13,r:13,h:8,d:6}; // 法定の距離 + 地図の誤差(交差点は中心点からなので+6m)
+async function freeSections(s,w,n,e){
+ const keys=[];for(let a=Math.floor((s-.0003)*100);a<=Math.floor((n+.0003)*100);a++)for(let b=Math.floor((w-.0004)*100);b<=Math.floor((e+.0004)*100);b++)keys.push(a+'_'+b);
+ if(keys.length>16)return{zoom:true,lines:[]};
+ const lat0=(s+n)/2,lon0=(w+e)/2,P=toM(lat0,lon0),C=25,grid=new Map(),polys=[];
+ const add=(x1,y1,x2,y2,o)=>{for(let i=Math.floor(x1/C);i<=Math.floor(x2/C);i++)for(let j=Math.floor(y1/C);j<=Math.floor(y2/C);j++){const k=i+','+j;let a=grid.get(k);if(!a)grid.set(k,a=[]);a.push(o)}};
+ const [tt,kt,wt]=await Promise.all([Promise.all(keys.filter(k=>tindex&&tindex.has(k)).map(loadTile)),Promise.all(keys.filter(k=>kindex&&kindex.has(k)).map(loadKTile)),Promise.all(keys.filter(k=>windex.has(k)).map(k=>loadWTile(k).then(t=>[k,t])))]);
+ for(const t of tt)for(const k in FREE_R)for(const[la,lo]of(t[k]||[])){const p=P(la,lo),r=FREE_R[k];add(p.x-r,p.y-r,p.x+r,p.y+r,{a:p,b:p,r})}
+ for(const t of kt)for(const rec of t)for(const part of rec.g){const m=part.map(q=>P(q[0],q[1]));
+  if(rec.f===3&&m.length>2){let x1=1e9,y1=1e9,x2=-1e9,y2=-1e9;for(const q of m){x1=Math.min(x1,q.x);y1=Math.min(y1,q.y);x2=Math.max(x2,q.x);y2=Math.max(y2,q.y)}polys.push({m,x1,y1,x2,y2})}
+  for(let i=0;i<m.length;i++){const a=m[i],b=m[Math.min(i+1,m.length-1)];add(Math.min(a.x,b.x)-10,Math.min(a.y,b.y)-10,Math.max(a.x,b.x)+10,Math.max(a.y,b.y)+10,{a,b,r:10})}}
+ const blocked=q=>{for(const o of grid.get(Math.floor(q.x/C)+','+Math.floor(q.y/C))||[])if(segD({x:o.a.x-q.x,y:o.a.y-q.y},{x:o.b.x-q.x,y:o.b.y-q.y})<=o.r)return true;
+  for(const g of polys)if(q.x>=g.x1&&q.x<=g.x2&&q.y>=g.y1&&q.y<=g.y2&&inPoly(g.m.map(v=>({x:v.x-q.x,y:v.y-q.y}))))return true;return false};
+ const lines=[],ST=3;
+ for(const[key,t]of wt){const[la0,lo0]=key.split('_').map(v=>v/100);
+  for(const enc of t){const ll=[];let y=0,x=0;for(let i=0;i<enc.length;i+=2){y=i?y+enc[i]:enc[i];x=i?x+enc[i+1]:enc[i+1];ll.push([la0+y/1e5,lo0+x/1e5])}
+   let run=[],len=0;const flush=()=>{if(run.length>1&&len>=6)lines.push(run);run=[];len=0};
+   for(let i=0;i+1<ll.length;i++){const A=ll[i],B=ll[i+1],pa=P(A[0],A[1]),pb=P(B[0],B[1]),L=Math.hypot(pb.x-pa.x,pb.y-pa.y),n=Math.max(1,Math.ceil(L/ST));
+    for(let j=(i?1:0);j<=n;j++){const f=j/n,q={x:pa.x+(pb.x-pa.x)*f,y:pa.y+(pb.y-pa.y)*f},g=[A[0]+(B[0]-A[0])*f,A[1]+(B[1]-A[1])*f];
+     if(blocked(q))flush();else{if(run.length)len+=L/n;run.push(g)}}}
+   flush()}}
+ return{zoom:false,lines};
+}
+async function drawFree(){
+ if(!MAP||!MAP.free)return;const seq=++freeSeq;
+ if(!FREE){MAP.free([]);return}
+ if(!widxP)widxP=loadWIndex();await widxP;await idxP;await kidxP;
+ if(!windex){$('freeMsg').textContent=' 道路のデータをまだ読めません(準備中かもしれません)。';MAP.free([]);return}
+ const b=MAP.bounds();if(MAP.zoom()<15.5){$('freeMsg').textContent=' 地図を拡大すると線が出ます。';MAP.free([]);return}
+ try{const r=await freeSections(b.s,b.w,b.n,b.e);if(seq!==freeSeq)return;$('freeMsg').textContent=r.zoom?' 地図を拡大すると線が出ます。':'';MAP.free(r.lines)}
+ catch(e){$('freeMsg').textContent=' 道路のデータを読めませんでした。';diag('道路データ: '+e.message)}
+}
+const queueFree=()=>{clearTimeout(freeTimer);if(FREE)freeTimer=setTimeout(drawFree,250)};
+function setFree(on){FREE=on;$('lyFree').setAttribute('aria-pressed',on);$('freeNote').hidden=!on;drawFree()}
+$('lyFree').addEventListener('click',()=>setFree(!FREE));
 function setLayer(photo){if(!MAP)return;MAP.photo(photo);$('lyMap').setAttribute('aria-pressed',!photo);$('lyPhoto').setAttribute('aria-pressed',photo)}
 $('lyMap').addEventListener('click',()=>setLayer(false));$('lyPhoto').addEventListener('click',()=>setLayer(true));
 function locate(){

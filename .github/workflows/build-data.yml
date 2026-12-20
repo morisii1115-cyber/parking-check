@@ -28,7 +28,7 @@ jobs:
       - name: 東京23区と市川市の範囲を切り出す
         run: osmium extract -b 139.55,35.50,140.00,35.83 kanto.osm.pbf -o area.osm.pbf --overwrite
       - name: タイルを作る
-        run: python tools/build_data.py area.osm.pbf data/t
+        run: python tools/build_data.py area.osm.pbf data/t data/w
       - name: 保存
         run: |
           git config user.name "github-actions[bot]"

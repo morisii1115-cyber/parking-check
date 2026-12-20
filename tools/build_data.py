@@ -2,6 +2,9 @@
 使い方: python tools/build_data.py area.osm.pbf data/t
 出力: data/t/<緯度x100>_<経度x100>.json  {"j":交差点,"c":横断歩道,"b":バス停,"h":消火栓,"r":踏切,"d":車庫等の出入口}
 各値は [[緯度,経度],...](小数6桁)。data/t/index.json にタイル一覧と作成日時。
+3つ目の引数(例 data/w)を付けると、道路の線も同じタイル名で書き出す。
+道路は [y0,x0,dy1,dx1,...] の整数列(タイルの南西端からの1e-5度単位、2点目以降は差分)。
+トンネルと私道(access=private/no)は入れない。
 """
 import json, os, sys, time, math
 from collections import defaultdict
@@ -16,6 +19,7 @@ class Collector:
         self.link = defaultdict(int)          # node id -> 道路のつながり数(端=1, 途中=2)
         self.loc = {}                          # node id -> (lat,lon) 道路の節点
         self.drive_ends = []                   # (node id, lat, lon) 車路の端
+        self.lines = []                        # [(lat,lon),...] 道路の線
 
     def node(self, nid, tags, lat, lon):
         hw = tags.get("highway")
@@ -37,6 +41,10 @@ class Collector:
                 self.link[nid] += 1 if i in (0, last) else 2
                 if lat is not None:
                     self.loc[nid] = (lat, lon)
+            if tags.get("tunnel") in (None, "no") and tags.get("access") not in ("private", "no") and tags.get("area") != "yes":
+                pts = [(lat, lon) for _, lat, lon in nodes if lat is not None]
+                if len(pts) >= 2:
+                    self.lines.append(pts)
         elif hw == "service" and tags.get("service") in ("driveway", "parking_aisle") and len(nodes) >= 2:
             for nid, lat, lon in (nodes[0], nodes[-1]):
                 if lat is not None:
@@ -78,6 +86,66 @@ def write_tiles(pts, out):
     return len(tiles)
 
 
+def simplify(pts, tol=1.5e-5):
+    """Douglas-Peucker(度のまま、約1.5m)"""
+    if len(pts) < 3:
+        return pts
+    keep = [False] * len(pts)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    k = math.cos(math.radians(pts[0][0]))
+    while stack:
+        a, b = stack.pop()
+        (y1, x1), (y2, x2) = pts[a], pts[b]
+        dx, dy = (x2 - x1) * k, y2 - y1
+        L = math.hypot(dx, dy) or 1e-12
+        best, bi = 0, -1
+        for i in range(a + 1, b):
+            y, x = pts[i]
+            d = abs((x - x1) * k * dy - (y - y1) * dx) / L
+            if d > best:
+                best, bi = d, i
+        if best > tol:
+            keep[bi] = True
+            stack += [(a, bi), (bi, b)]
+    return [p for p, f in zip(pts, keep) if f]
+
+
+def write_roads(lines, out):
+    os.makedirs(out, exist_ok=True)
+    tiles = defaultdict(list)
+
+    def emit(key, piece):
+        la0, lo0 = (int(v) / 100 for v in key.split("_"))
+        enc, py, px = [], None, None
+        for lat, lon in piece:
+            y, x = round((lat - la0) * 1e5), round((lon - lo0) * 1e5)
+            enc += [y, x] if py is None else [y - py, x - px]
+            py, px = y, x
+        tiles[key].append(enc)
+
+    for pts in lines:
+        pts = simplify(pts)
+        piece, key = [pts[0]], tile_key(*pts[0])
+        for p in pts[1:]:
+            piece.append(p)
+            k2 = tile_key(*p)
+            if k2 != key:               # タイルをまたぐ線は両方のタイルに入れる
+                emit(key, piece)
+                piece, key = [piece[-2], p], k2
+        if len(piece) >= 2:
+            emit(key, piece)
+    for name in os.listdir(out):
+        if name.endswith(".json"):
+            os.remove(os.path.join(out, name))
+    for key, arr in tiles.items():
+        with open(os.path.join(out, key + ".json"), "w") as f:
+            json.dump(arr, f, separators=(",", ":"))
+    with open(os.path.join(out, "index.json"), "w") as f:
+        json.dump({"built": time.strftime("%Y-%m-%d"), "tiles": sorted(tiles)}, f, separators=(",", ":"))
+    return len(tiles)
+
+
 def run_osmium(path):
     import osmium
 
@@ -99,10 +167,13 @@ def run_osmium(path):
             c.way(dict(w.tags), nodes)
 
     H().apply_file(path, locations=True)
-    return c.finish()
+    pts = c.finish()
+    return pts, c.lines
 
 
 if __name__ == "__main__":
-    pts = run_osmium(sys.argv[1])
+    pts, lines = run_osmium(sys.argv[1])
     n = write_tiles(pts, sys.argv[2])
     print("tiles:", n, {k: len(v) for k, v in pts.items()})
+    if len(sys.argv) > 3:
+        print("road tiles:", write_roads(lines, sys.argv[3]), "lines:", len(lines))
