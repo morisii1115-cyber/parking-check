@@ -208,6 +208,16 @@ def main(out, prefs):
             json.dump(recs, f, ensure_ascii=False, separators=(",", ":"))
     if DATA_MONTHS:
         month = "・".join(sorted(DATA_MONTHS))
+    # 停められる区間(白枠・駐車可・停車可)だけをまとめた軽いファイル(近くの白枠の一覧と強調表示用)
+    park, seen = [], set()
+    for recs in tiles.values():
+        for r in recs:
+            if r["c"] in (72, 70, 71) and id(r) not in seen:
+                seen.add(id(r))
+                park.append({k: r[k] for k in ("c", "g", "o", "m", "n", "s", "k", "x") if k in r})
+    with open(os.path.join(out, "park.json"), "w", encoding="utf-8") as f:
+        json.dump(park, f, ensure_ascii=False, separators=(",", ":"))
+    print("停められる区間", len(park), "件")
     meta = {"built": time.strftime("%Y-%m-%d"), "month": month, "tiles": sorted(tiles), "count": total,
             "source": "公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」を加工して作成"}
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
