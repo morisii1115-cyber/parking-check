@@ -15,6 +15,7 @@ C_CODE, C_PLA, C_NAME, C_UPD, C_XY = 12, 13, 14, 20, 24
 TARGETS = [41 + 9 * i for i in range(5)]      # 対象1〜5: 期間開始,期間終了,時間開始,時間終了,曜日,車両A-D
 EXCLS = [86 + 9 * i for i in range(5)]        # 除外1〜5
 C_COND, C_SIDE, C_MIN = 131, 136, 165
+DATA_MONTHS = set()
 UA = {"User-Agent": "parking-check-map/1.0 (GitHub Actions)"}
 
 
@@ -169,6 +170,9 @@ def read_zip(blob):
         for name in z.namelist():
             if not name.lower().endswith(".csv"):
                 continue
+            mm = re.search(r"_(\d{4})(\d{2})_k_", name)
+            if mm:
+                DATA_MONTHS.add(f"{mm.group(1)}年{int(mm.group(2))}月時点")
             raw = z.read(name)
             for enc in ("cp932", "utf-8-sig"):
                 try:
@@ -202,6 +206,8 @@ def main(out, prefs):
     for key, recs in tiles.items():
         with open(os.path.join(out, key + ".json"), "w", encoding="utf-8") as f:
             json.dump(recs, f, ensure_ascii=False, separators=(",", ":"))
+    if DATA_MONTHS:
+        month = "・".join(sorted(DATA_MONTHS))
     meta = {"built": time.strftime("%Y-%m-%d"), "month": month, "tiles": sorted(tiles), "count": total,
             "source": "公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」を加工して作成"}
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
