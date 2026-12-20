@@ -24,7 +24,9 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
           pip install osmium
       - name: 関東のOSMデータを取得
-        run: curl -fsSL --retry 3 -o kanto.osm.pbf https://download.geofabrik.de/asia/japan/kanto-latest.osm.pbf
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 20 -o kanto.osm.pbf https://download.geofabrik.de/asia/japan/kanto-latest.osm.pbf \
+          || curl -fsSL --retry 3 --retry-all-errors --retry-delay 20 -o kanto.osm.pbf https://download.openstreetmap.fr/extracts/asia/japan/kanto-latest.osm.pbf
       - name: 東京23区と市川市の範囲を切り出す
         run: osmium extract -b 139.55,35.50,140.00,35.83 kanto.osm.pbf -o area.osm.pbf --overwrite
       - name: タイルを作る
