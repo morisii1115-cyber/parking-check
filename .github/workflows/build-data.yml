@@ -1,0 +1,40 @@
+name: 地図データを作る
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/build_data.py"
+      - ".github/workflows/build-data.yml"
+  schedule:
+    - cron: "0 18 1 * *"   # 毎月2日 3:00(日本時間)に更新
+permissions:
+  contents: write
+  pages: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: ツールを入れる
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+          pip install osmium
+      - name: 関東のOSMデータを取得
+        run: curl -fsSL --retry 3 -o kanto.osm.pbf https://download.geofabrik.de/asia/japan/kanto-latest.osm.pbf
+      - name: 東京23区と市川市の範囲を切り出す
+        run: osmium extract -b 139.55,35.50,140.00,35.83 kanto.osm.pbf -o area.osm.pbf --overwrite
+      - name: タイルを作る
+        run: python tools/build_data.py area.osm.pbf data/t
+      - name: 保存
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet && exit 0
+          git commit -m "地図データを更新"
+          git push
+      - name: ページを更新
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || true

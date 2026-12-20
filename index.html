@@ -176,7 +176,8 @@ pre,.scroll{overflow-x:auto}
 <ul class="chk">
 <li>claude.aiの中では現在地・外部の地図・外部データの取得が止められるため、架空のサンプル街区で判定の動きを見せています。</li>
 <li>https のサーバーに置くと、現在地・ベクトル地図・OpenStreetMapのデータで動く作りです。スマホにファイルとして保存して開く方法では、地図とデータが読めませんでした。</li>
-<li>JARTICの規制データは、千葉県分のCSVを地図用に変換して <code>jartic.geojson</code> として同じ場所に置くと読み込みます。</li>
+<li>交差点・横断歩道・バス停・消火栓・踏切・車庫の出入口は、東京23区と市川市の分を月1回作ってページに内蔵しています。範囲外の場所は公開サーバーに問い合わせます。</li>
+<li>JARTICの規制データは、変換して <code>jartic.geojson</code> として同じ場所に置くと読み込みます(まだ入れていません)。</li>
 </ul>
 <h3>確認した資料</h3>
 <ul class="chk" id="refs"></ul>
@@ -201,7 +202,7 @@ $('rFine').innerHTML=FINES.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1]}</td
 const SRC=[
 ['標識の規制(駐車禁止・駐停車禁止・時間帯)','JARTIC 交通規制情報オープンデータ(CSV、毎月更新)。駐停車禁止・駐車禁止・駐車可・時間制限駐車区間などの種別あり','無料・商用可。出典と「加工して作成」の表示が必要','<span class="ok">取れる</span> 都道府県で整備に差。千葉県の駐禁がどこまで入っているかは実データで要確認'],
 ['白枠(パーキングメーター・チケット)','JARTICの「時間制限駐車区間」','同上','<span class="ok">取れる</span>'],
-['交差点・横断歩道・バス停・消火栓・踏切・車庫出入口','OpenStreetMap(Overpass API)','無料。ODbL、出典表示が必要。公開サーバーは使いすぎ不可','<span class="ok">取れる</span> 位置は数mずれることがあり、抜けもある。公開サーバーは混むと遅く、止まっていることもある(3か所を自動で切り替え)'],
+['交差点・横断歩道・バス停・消火栓・踏切・車庫出入口','OpenStreetMap(Overpass API)','無料。ODbL、出典表示が必要。公開サーバーは使いすぎ不可','<span class="ok">取れる</span> 東京23区と市川市は月1回作るデータを内蔵(Geofabrikの抽出データから作成)。範囲外は公開サーバーに問い合わせる。位置は数mずれることがあり、抜けもある'],
 ['背景の地図','OpenFreeMap(ベクトル地図、日本語表記)。出ない端末ではOpenStreetMapの標準地図。航空写真は地理院タイル','無料・登録不要。出典表示が必要','<span class="ok">取れる</span>'],
 ['Googleマップ本体','Maps JavaScript API','APIキーとクレジットカードでの請求先登録が必要。月1万回までは無料枠','使うなら颯さんの登録が必要'],
 ['いま目の前の標識','データでは追いつかない(工事・臨時規制など)','—','写真読み取りで補う'],
@@ -351,9 +352,9 @@ const ROADS='^(trunk|primary|secondary|tertiary|unclassified|residential|living_
 const EPS=['https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 const toM=(lat0,lon0)=>(lat,lon)=>({x:(lon-lon0)*111320*Math.cos(lat0*Math.PI/180),y:-(lat-lat0)*110574});
 const ocache=new Map();
-async function post(url,q,ms){
+async function post(url,q,ms,get){
  const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);
- try{const r=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ac.signal});
+ try{const r=get?await fetch(url+'?data='+encodeURIComponent(q),{signal:ac.signal}):await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ac.signal});
   if(!r.ok)throw new Error('HTTP '+r.status);const tx=await r.text();if(tx.trim()[0]!=='{')throw new Error('サーバー不調');return JSON.parse(tx)}
  catch(e){throw new Error(e.name==='AbortError'?'時間切れ':e.message)}
  finally{clearTimeout(t)}
@@ -364,9 +365,11 @@ async function overpass(lat,lon){
  // 範囲を絞り、道路は近くの節点だけ取る(軽量化)
  const q=`[out:json][timeout:10];(node(around:60,${a})[highway~"^(crossing|bus_stop)$"];node(around:60,${a})[emergency=fire_hydrant];node(around:60,${a})[railway=level_crossing];);out body;way(around:45,${a})[highway~"${ROADS}"];out body;node(w)(around:45,${a});out skel qt;`;
  let js;
- try{js=await Promise.any([post(EPS[0],q,9000),post(EPS[1],q,9000)])}
- catch(e){const why=(e.errors||[e]).map(x=>x.message).join(' / ');
-  try{js=await post(EPS[2],q,12000)}catch(e2){throw new Error(why+' / '+e2.message)}}
+ // 3か所に同時に問い合わせ、最初に返ってきた答えを使う
+ const once=()=>Promise.any([post(EPS[0],q,12000,true),post(EPS[1],q,12000),post(EPS[2],q,12000,true)]);
+ try{js=await once()}
+ catch(e){await new Promise(r=>setTimeout(r,3000)); // 混雑時は1回だけやり直す
+  try{js=await once()}catch(e2){throw new Error((e2.errors||[e2]).map(x=>x.message).join(' / '))}}
  ocache.set(key,js);return js;
 }
 function osmFeats(js,lat,lon){
@@ -380,11 +383,24 @@ function osmFeats(js,lat,lon){
  for(const w of ways)if(w.tags.highway==='service'&&(w.tags.service==='driveway'||w.tags.service==='parking_aisle'))for(const n of[w.nodes[0],w.nodes[w.nodes.length-1]])if(roadNodes.has(n)&&nodes[n])add('driveway',nodes[n]);
  for(const e of js.elements){
   if(e.type!=='node'||!e.tags)continue;const t=e.tags;
-  if(t.highway==='crossing')add('crosswalk',e);
+  if(t.highway==='crossing'&&!['unmarked','no','informal'].includes(t.crossing))add('crosswalk',e);
   if(t.highway==='bus_stop')add('busstop',e);
   if(t.emergency==='fire_hydrant')add('hydrant',e);
   if(t.railway==='level_crossing')add('rail',e);
  }
+ return feats;
+}
+/* 内蔵データ(東京23区・市川市): data/t/ に0.01度ごとのタイル。範囲外は外部サーバーに問い合わせる */
+const KIND={j:'junction',c:'crosswalk',b:'busstop',h:'hydrant',r:'rail',d:'driveway'};
+let tindex=null,tbuilt='',idxP=Promise.resolve();const tcache=new Map();
+async function loadIndex(){try{const r=await fetch('data/t/index.json',{cache:'no-cache'});if(!r.ok)return;const j=await r.json();tindex=new Set(j.tiles||[]);tbuilt=j.built||''}catch(e){}}
+function loadTile(key){if(!tcache.has(key))tcache.set(key,fetch('data/t/'+key+'.json').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).catch(e=>{tcache.delete(key);throw e}));return tcache.get(key)}
+async function localFeats(lat,lon){
+ if(!tindex)return null;
+ const keys=new Set();for(const dy of[-0.0007,0,0.0007])for(const dx of[-0.0009,0,0.0009])keys.add(Math.floor((lat+dy)*100)+'_'+Math.floor((lon+dx)*100));
+ const have=[...keys].filter(k=>tindex.has(k));if(!have.length)return null;
+ const P=toM(lat,lon),feats=[];
+ for(const t of await Promise.all(have.map(loadTile)))for(const k in KIND)for(const [la,lo] of(t[k]||[])){const p=P(la,lo);if(Math.hypot(p.x,p.y)<=70)feats.push({k:KIND[k],s:{t:'pt',x:p.x,y:p.y},ll:[lo,la]})}
  return feats;
 }
 function jarticFeats(lat,lon){
@@ -411,7 +427,7 @@ const vectorMap={
   if(!gl)throw new Error('WebGLなし');
   try{await loadScript('https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js');loadCss('https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css')}
   catch(e){await loadScript('https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js');loadCss('https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css')}
-  const m=new maplibregl.Map({container:'live',style:STYLE,center:[139.9271,35.7219],zoom:16.5,attributionControl:{compact:true}});
+  const m=new maplibregl.Map({container:'live',style:STYLE,center:[139.7671,35.6812],zoom:16,attributionControl:{compact:true}});
   await new Promise((ok,ng)=>{const t=setTimeout(()=>ng(new Error('ベクトル地図が時間内に出ない')),10000);
    m.once('load',()=>{clearTimeout(t);ok()});m.on('error',e=>{if(!m.isStyleLoaded()){clearTimeout(t);ng(new Error('ベクトル地図エラー'))}})})
    .catch(e=>{try{m.remove()}catch(x){}throw e});
@@ -445,7 +461,7 @@ const rasterMap={
  async start(){
   if(!window.L){await loadScript('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js');loadCss('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css')}
   $('live').innerHTML='';$('live').className='';
-  const m=L.map('live',{zoomControl:true}).setView([35.7219,139.9271],17);this.m=m;
+  const m=L.map('live',{zoomControl:true}).setView([35.6812,139.7671],16);this.m=m;
   this.base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxNativeZoom:19,maxZoom:20,attribution:'© OpenStreetMap contributors'}).addTo(m);
   this.ph=L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',{maxNativeZoom:18,maxZoom:20,attribution:'地理院タイル(写真)'});
   this.g=L.layerGroup().addTo(m);
@@ -472,10 +488,12 @@ async function runLive(lat,lon){
  $('result').innerHTML='<p class="note">周辺のデータを調べています…</p>';
  const t0=performance.now();
  try{
-  const js=await overpass(lat,lon);
+  let feats=null,src='内蔵データ'+(tbuilt?'('+tbuilt+'時点)':'');
+  try{await idxP;feats=await localFeats(lat,lon)}catch(e){diag('内蔵データ: '+e.message)}
+  if(!feats){feats=osmFeats(await overpass(lat,lon),lat,lon);src='外部サーバー'}
   if(lastLL[0]!==lat||lastLL[1]!==lon)return;
-  lastFeats=osmFeats(js,lat,lon);MAP.zones(lastFeats);judgeLive();
-  $('result').insertAdjacentHTML('beforeend',`<p class="note">周辺データの取得 ${((performance.now()-t0)/1000).toFixed(1)}秒</p>`);
+  lastFeats=feats;MAP.zones(lastFeats);judgeLive();
+  $('result').insertAdjacentHTML('beforeend',`<p class="note">周辺データ: ${esc(src)}・${((performance.now()-t0)/1000).toFixed(1)}秒</p>`);
  }catch(err){$('result').innerHTML=`<p class="note">周辺データを取得できませんでした(${esc(err.message)})。</p>`;diag('周辺データ: '+err.message)}
 }
 function loadScript(src){return new Promise((ok,ng)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ng(new Error('読込失敗 '+src.split('/')[2]));document.head.appendChild(s)})}
@@ -490,7 +508,7 @@ async function startLive(){
   catch(e){diag('地図を読めません('+e.message+')');startDemo();live=false;$('demo').style.display='block';$('live').style.display='none';$('layerBar').hidden=true;return}
  }
  // 外部データに届くかの確認(結果は画面下に表示)
- fetch('https://maps.mail.ru/osm/tools/overpass/api/status',{cache:'no-store'}).then(r=>diag('通信: '+(r.ok?'OK':'HTTP '+r.status))).catch(e=>diag('通信: NG('+e.message+')'));
+ idxP=loadIndex();
  fetch('jartic.geojson').then(r=>r.ok?r.json():null).then(j=>{if(j){jartic=j;$('mapNote').insertAdjacentHTML('beforeend',' / 規制: JARTIC交通規制情報を加工して作成')}}).catch(()=>{});
  locate();
 }
