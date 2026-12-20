@@ -74,7 +74,7 @@ pre,.scroll{overflow-x:auto}
 .ok{color:var(--grn);font-weight:700}.ng{color:var(--red);font-weight:700}
 #preview{max-width:100%;max-height:260px;border-radius:10px;display:none;margin-top:8px}
 .maplibregl-map{font:14px "Noto Sans JP"}
-#layerBar{position:absolute;left:10px;top:10px;z-index:2;display:flex;background:var(--card);border-radius:10px;box-shadow:0 1px 4px #0004;overflow:hidden}
+#layerBar{position:absolute;left:10px;top:10px;z-index:1000;display:flex;background:var(--card);border-radius:10px;box-shadow:0 1px 4px #0004;overflow:hidden}
 #layerBar[hidden]{display:none}
 .near{display:grid;gap:8px}
 .near button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;text-align:left;width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:14px "Noto Sans JP";color:var(--ink);cursor:pointer;min-height:44px}
@@ -542,7 +542,7 @@ const rasterMap={
  async start(){
   if(!window.L){await loadScript('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js');loadCss('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css')}
   $('live').innerHTML='';$('live').className='';
-  const m=L.map('live',{zoomControl:true}).setView([35.6812,139.7671],16);this.m=m;
+  const m=L.map('live',{zoomControl:false}).setView([35.6812,139.7671],16);L.control.zoom({position:'topright'}).addTo(m);this.m=m;
   this.base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxNativeZoom:19,maxZoom:20,attribution:'© OpenStreetMap contributors'}).addTo(m);
   this.ph=L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',{maxNativeZoom:18,maxZoom:20,attribution:'地理院タイル(写真)'});
   this.cv=L.canvas({padding:.5});m.createPane('freePane').style.zIndex=390;this.fcv=L.canvas({padding:.5,pane:'freePane'});this.fg=L.layerGroup().addTo(m);this.pg=L.layerGroup();m.on('moveend',queueFree);this.rg=L.layerGroup().addTo(m);this.g=L.layerGroup().addTo(m);this.hiOn=true;
