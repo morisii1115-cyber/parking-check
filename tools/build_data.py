@@ -3,14 +3,34 @@
 出力: data/t/<緯度x100>_<経度x100>.json  {"j":交差点,"c":横断歩道,"b":バス停,"h":消火栓,"r":踏切,"d":車庫等の出入口}
 各値は [[緯度,経度],...](小数6桁)。data/t/index.json にタイル一覧と作成日時。
 3つ目の引数(例 data/w)を付けると、道路の線も同じタイル名で書き出す。
-道路は [y0,x0,dy1,dx1,...] の整数列(タイルの南西端からの1e-5度単位、2点目以降は差分)。
+道路は {"v":2,"l":[[種類,幅dm,車線,一方通行, y0,x0,dy1,dx1,...],...]}。座標は整数列(タイルの南西端からの1e-5度単位、2点目以降は差分)。
 トンネルと私道(access=private/no)は入れない。
 """
-import json, os, sys, time, math
+import json, os, re, sys, time, math
 from collections import defaultdict
 
 ROADS = {"trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
          "living_street", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
+
+
+CLS = {"trunk": 1, "primary": 2, "secondary": 3, "tertiary": 4, "unclassified": 5,
+       "residential": 6, "living_street": 7}
+
+
+def road_meta(tags):
+    """[道路の種類, 幅(0.1m単位、不明0), 車線数(不明0), 一方通行1]"""
+    hw = tags.get("highway", "")
+    cls = CLS.get(hw, 8 if hw.endswith("_link") else 0)
+    w = 0
+    m = re.match(r"\s*([0-9]+(?:\.[0-9]+)?)\s*(m)?\s*$", tags.get("width", ""))
+    if m:
+        w = min(999, round(float(m.group(1)) * 10))
+    try:
+        lanes = min(9, int(tags.get("lanes", "0").split(";")[0]))
+    except ValueError:
+        lanes = 0
+    one = 1 if tags.get("oneway") in ("yes", "1", "-1") else 0
+    return [cls, w, lanes, one]
 
 
 class Collector:
@@ -44,7 +64,7 @@ class Collector:
             if tags.get("tunnel") in (None, "no") and tags.get("access") not in ("private", "no") and tags.get("area") != "yes":
                 pts = [(lat, lon) for _, lat, lon in nodes if lat is not None]
                 if len(pts) >= 2:
-                    self.lines.append(pts)
+                    self.lines.append((road_meta(tags), pts))
         elif hw == "service" and tags.get("service") in ("driveway", "parking_aisle") and len(nodes) >= 2:
             for nid, lat, lon in (nodes[0], nodes[-1]):
                 if lat is not None:
@@ -115,34 +135,34 @@ def write_roads(lines, out):
     os.makedirs(out, exist_ok=True)
     tiles = defaultdict(list)
 
-    def emit(key, piece):
+    def emit(key, piece, meta):
         la0, lo0 = (int(v) / 100 for v in key.split("_"))
         enc, py, px = [], None, None
         for lat, lon in piece:
             y, x = round((lat - la0) * 1e5), round((lon - lo0) * 1e5)
             enc += [y, x] if py is None else [y - py, x - px]
             py, px = y, x
-        tiles[key].append(enc)
+        tiles[key].append(meta + enc)
 
-    for pts in lines:
+    for meta, pts in lines:
         pts = simplify(pts)
         piece, key = [pts[0]], tile_key(*pts[0])
         for p in pts[1:]:
             piece.append(p)
             k2 = tile_key(*p)
             if k2 != key:               # タイルをまたぐ線は両方のタイルに入れる
-                emit(key, piece)
+                emit(key, piece, meta)
                 piece, key = [piece[-2], p], k2
         if len(piece) >= 2:
-            emit(key, piece)
+            emit(key, piece, meta)
     for name in os.listdir(out):
         if name.endswith(".json"):
             os.remove(os.path.join(out, name))
     for key, arr in tiles.items():
         with open(os.path.join(out, key + ".json"), "w") as f:
-            json.dump(arr, f, separators=(",", ":"))
+            json.dump({"v": 2, "l": arr}, f, separators=(",", ":"))
     with open(os.path.join(out, "index.json"), "w") as f:
-        json.dump({"built": time.strftime("%Y-%m-%d"), "tiles": sorted(tiles)}, f, separators=(",", ":"))
+        json.dump({"built": time.strftime("%Y-%m-%d"), "v": 2, "tiles": sorted(tiles)}, f, separators=(",", ":"))
     return len(tiles)
 
 

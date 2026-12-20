@@ -119,9 +119,12 @@ def slots(row, starts):
         if wd is not None:
             s["w"] = wd
         if veh:
-            s["v"] = 1
+            s["v"] = "|".join(cell(row, c + 5 + k) for k in range(4))
         out.append(s)
     return out
+
+
+VEH_STAT = Counter()
 
 
 def records(rows):
@@ -160,8 +163,13 @@ def records(rows):
         if mins:
             rec["m"] = mins
         stat[CODES[code]] += 1
+        for kind, arr in (("対象", tg), ("除外", ex)):
+            for sl in arr:
+                if "v" in sl:
+                    VEH_STAT[(CODES[code], kind, sl["v"])] += 1
         yield rec
     print("集計:", dict(stat))
+    print("車種の値(多い順):", VEH_STAT.most_common(40))
 
 
 def read_zip(blob):
@@ -184,6 +192,7 @@ def read_zip(blob):
             header = next(r, [])
             print(name, "列数", len(header), "| 12:", header[11:14], "| 24:", header[23:24],
                   "| 41-45:", header[40:45], "| 131:", header[130:131], "| 165:", header[164:165])
+            print("車種の列:", header[45:49], header[90:94], "| 除外の列:", header[85:94])
             rows.extend(r)
     return rows
 
