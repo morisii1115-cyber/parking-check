@@ -46,10 +46,33 @@ def scale(e, k):
     return e
 
 
+NOT17 = ["any", ["!", ["has", "vt_flag17"]], ["in", ["get", "vt_flag17"], ["literal", [0, 1]]]]
+
+
+def z16_filter(f):
+    """ズーム17以上で絵柄が切り替わる式は、ズーム16の絵柄をそのまま拡大して使う
+    (17以上用の細かい道路縁などは出さず、道路を幅のある線で塗るため)"""
+    if isinstance(f, list) and f and f[0] == "step" and f[1] == ["zoom"]:
+        out = f[2]
+        for i in range(3, len(f) - 1, 2):
+            if f[i] <= 16:
+                out = f[i + 1]
+        if "vt_flag17" not in json.dumps(out):
+            out = ["all", out, NOT17]
+        return out
+    return f
+
+
 def main(src, dst):
     s = json.load(open(src, encoding="utf-8"))
     out = []
     for l in s["layers"]:
+        if (l.get("minzoom") or 0) >= 17 or "地下" in l["id"]:
+            continue                      # 17以上だけの細部と地下の線路は出さない
+        if l.get("maxzoom") == 17:
+            del l["maxzoom"]
+        if "filter" in l:
+            l["filter"] = z16_filter(l["filter"])
         sl, p = l.get("source-layer"), l.get("paint", {})
         if l["type"] == "background" or sl == "AdmArea":
             tb = {(255, 255, 255): LAND, (190, 210, 255): WATER}
@@ -72,8 +95,8 @@ def main(src, dst):
                 p["line-width"] = 0.6
         elif sl == "Anno" and l["type"] == "symbol":
             lay = l.setdefault("layout", {})
-            if "text-size" in lay:   # 文字を少し大きく
-                lay["text-size"] = scale(lay["text-size"], 1.15)
+            if "text-size" in lay:   # 文字を少し大きく(ズーム17以上で2倍になる指定は1.35倍に抑える)
+                lay["text-size"] = json.loads(json.dumps(scale(lay["text-size"], 1.15)).replace('["*", 2, ["var", "size"]]', '["*", 1.35, ["var", "size"]]'))
             p["text-halo-width"] = 1.5
         out.append(l)
     # 建物を立体に(高さのデータはないので、建物の種類でおおよその高さを決めた見た目だけ)
