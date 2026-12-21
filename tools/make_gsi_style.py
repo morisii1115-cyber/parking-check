@@ -29,6 +29,23 @@ def recolor(val, table):
     return json.loads(re.sub(r"rgba\(([^)]*)\)", sub, json.dumps(val)))
 
 
+def scale(e, k):
+    """ズーム式の出力値だけを k 倍する(ズーム式は式の一番外側に置く決まりがあるため)"""
+    if isinstance(e, (int, float)):
+        return round(e * k, 2)
+    if isinstance(e, list) and e:
+        if e[0] == "interpolate":
+            return e[:3] + [v if i % 2 == 0 else scale(v, k) for i, v in enumerate(e[3:])]
+        if e[0] == "step":
+            return e[:2] + [scale(e[2], k)] + [v if i % 2 == 0 else scale(v, k) for i, v in enumerate(e[3:])]
+        if e[0] == "let":
+            return e[:-1] + [scale(e[-1], k)]
+        if e[0] in ("match", "case"):
+            return e
+        return ["*", k, e]
+    return e
+
+
 def main(src, dst):
     s = json.load(open(src, encoding="utf-8"))
     out = []
@@ -56,8 +73,8 @@ def main(src, dst):
         elif sl == "Anno" and l["type"] == "symbol":
             lay = l.setdefault("layout", {})
             if "text-size" in lay:   # 文字を少し大きく
-                lay["text-size"] = ["*", 1.15, lay["text-size"]]
-            p["text-halo-width"] = 1.5 if "text-halo-width" in p or True else p.get("text-halo-width")
+                lay["text-size"] = scale(lay["text-size"], 1.15)
+            p["text-halo-width"] = 1.5
         out.append(l)
     # 建物を立体に(高さのデータはないので、建物の種類でおおよその高さを決めた見た目だけ)
     idx = max(i for i, l in enumerate(out) if l.get("source-layer") == "BldA") + 1
