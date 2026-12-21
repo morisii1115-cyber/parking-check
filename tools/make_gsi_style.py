@@ -114,8 +114,10 @@ def main(src, dst):
     def width(extra):
         return ["interpolate", ["exponential", 2], ["zoom"], 11, 1 + extra / 100, 14,
                 ["*", 2 ** -9, ["+", W2, extra * 4]], 23, ["+", W, extra * 30]]
+    # 種別が分からない広い道(幅13m以上)も幹線として黄色にする
     kind = ["case", ["==", ["get", "vt_motorway"], 1], "m",
-            ["match", ["get", "vt_rdctg"], "高速自動車国道等", "m", "国道", "n", "都道府県道", "p", "o"]]
+            ["match", ["get", "vt_rdctg"], "高速自動車国道等", "m", "国道", "n", "都道府県道", "p",
+             ["match", ["get", "vt_rnkwidth"], ["13m-19.5m未満", "19.5m以上"], "n", "o"]]]
     fill = ["match", kind, "m", "#f6b26b", "n", "#ffd966", "p", "#fff1b0", "#ffffff"]
     edge = ["match", kind, "m", "#c8782c", "n", "#d4a72c", "p", "#d9c27a", "#c4c4c4"]
     flt = ["all", ["!=", ["get", "vt_rnkwidth"], "不明"],
