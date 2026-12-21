@@ -51,6 +51,7 @@ ul.cau{margin:0 0 12px;padding-left:20px;font-size:15px}ul.cau li{margin:4px 0}
 .tmrs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.tmrs .b{min-height:40px;font-size:15px}
 details.more{margin:4px 0 8px}details.more summary{cursor:pointer;color:var(--sub);font-size:14px;padding:6px 0}
 #timerBar{position:fixed;left:10px;right:10px;bottom:10px;z-index:2000;background:#141a22;color:#fff;border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;box-shadow:0 2px 10px #0006}#timerBar[hidden]{display:none}#timerBar b{flex:1}#timerBar .b{min-height:36px;background:#fff;color:#141a22}
+label.basesel{margin:8px 0 0;flex-direction:row;align-items:center;gap:8px}.basesel select{min-height:36px;font-size:14px;padding:4px 8px}
 .v-red{background:var(--red2)}.v-org{background:var(--org2)}.v-blu{background:var(--blue2)}.v-gry{background:var(--grn2)}
 ul.hits{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
 ul.hits li{border-left:5px solid var(--line);padding:6px 10px;background:var(--bg);border-radius:0 8px 8px 0;font-size:15px}
@@ -121,6 +122,7 @@ pre,.scroll{overflow-x:auto}
 <svg id="demo" viewBox="-2 -17 104 48" role="img" aria-label="サンプルの街区。道路をタップすると車を置いて判定します"></svg>
 </div>
 <div id="timerBar" hidden></div>
+<label class="f basesel">地図の見た目<select id="baseSel"><option value="std">今の地図(標準)</option><option value="gsi">地理院ベース(見やすく加工)</option></select></label>
 <p class="note" id="mapNote">道路をタップすると、そこに車を置いて判定します。</p>
 <p class="note" id="diag"></p>
 <p class="note" id="parkNote" hidden><b style="color:#1e50a2">青の太線</b>は白枠(時間制限駐車区間)、<b style="color:#1f8a4c">緑の太線</b>は標識で駐車・停車が認められた区間です。区間の中でも交差点や横断歩道の近くなど法律で禁止の場所があり、データにない規制もあるので、現地の標識と枠で確かめてください。</p>
@@ -430,6 +432,9 @@ $('demo').addEventListener('click',e=>{
 /* ---------- 実地図モード(スマホで開いたとき・サーバーに置いたとき) ---------- */
 let live=false,lastLL=null,lastFeats=null;
 const STYLE='https://tiles.openfreemap.org/styles/liberty';
+// 地図の見た目: std=今の地図(OpenFreeMap)、gsi=国土地理院のベクトルタイルを見やすく加工したもの
+const BASE=(()=>{const q=new URLSearchParams(location.search).get('base');if(q==='gsi'||q==='std')return q;try{return localStorage.getItem('pc_base')||'std'}catch(e){return'std'}})();
+const GSI_NOTE='地図: <a href="https://github.com/gsi-cyberjapan/optimal_bvmap">国土地理院最適化ベクトルタイル</a>を加工して作成 / 写真: <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
 const ROADS='^(trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)$';
 const EPS=['https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 const toM=(lat0,lon0)=>(lat,lon)=>({x:(lon-lon0)*111320*Math.cos(lat0*Math.PI/180),y:-(lat-lat0)*110574});
@@ -582,7 +587,8 @@ const vectorMap={
   if(!gl)throw new Error('WebGLなし');
   try{await loadScript('https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js');loadCss('https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css')}
   catch(e){await loadScript('https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js');loadCss('https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css')}
-  const m=new maplibregl.Map({container:'live',style:STYLE,center:[139.7671,35.6812],zoom:16,attributionControl:{compact:true}});
+  if(BASE==='gsi'){if(!window.pmtiles)await loadScript('https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js').catch(()=>loadScript('https://cdn.jsdelivr.net/npm/pmtiles@3.2.1/dist/pmtiles.js'));if(!this.pmp){this.pmp=new pmtiles.Protocol();maplibregl.addProtocol('pmtiles',this.pmp.tile)}}
+  const m=new maplibregl.Map({container:'live',style:BASE==='gsi'?'styles/gsi.json':STYLE,center:[139.7671,35.6812],zoom:16,attributionControl:{compact:true}});
   await new Promise((ok,ng)=>{const t=setTimeout(()=>ng(new Error('ベクトル地図が時間内に出ない')),10000);
    m.once('load',()=>{clearTimeout(t);ok()});m.on('error',e=>{if(!m.isStyleLoaded()){clearTimeout(t);ng(new Error('ベクトル地図エラー'))}})})
    .catch(e=>{try{m.remove()}catch(x){}throw e});
@@ -608,9 +614,9 @@ const vectorMap={
   m.addLayer({id:'free-l',type:'line',source:'free',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#ffe45c','line-width':['interpolate',['linear'],['zoom'],15,3,18,8]}},'park-glow');
   m.on('moveend',queueFree);
   m.addLayer({id:'fpts-c',type:'circle',source:'fpts',paint:{'circle-radius':5,'circle-color':col,'circle-stroke-color':'#fff','circle-stroke-width':1.5}});
-  m.addLayer({id:'fpts-t',type:'symbol',source:'fpts',layout:{'text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':12,'text-offset':[0,1.2],'text-anchor':'top'},paint:{'text-color':'#141a22','text-halo-color':'#fff','text-halo-width':1.5}});
+  m.addLayer({id:'fpts-t',type:'symbol',source:'fpts',layout:{'text-field':['get','name'],'text-font':[BASE==='gsi'?'NotoSansJP-Regular':'Noto Sans Regular'],'text-size':12,'text-offset':[0,1.2],'text-anchor':'top'},paint:{'text-color':'#141a22','text-halo-color':'#fff','text-halo-width':1.5}});
   m.on('click',e=>runLive(e.lngLat.lat,e.lngLat.lng));
-  $('mapNote').innerHTML='地図: <a href="https://openfreemap.org">OpenFreeMap</a> © OpenMapTiles / Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> / 写真: <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
+  $('mapNote').innerHTML=BASE==='gsi'?GSI_NOTE:'地図: <a href="https://openfreemap.org">OpenFreeMap</a> © OpenMapTiles / Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> / 写真: <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
  },
  marker(lat,lon){if(this.mk)this.mk.setLngLat([lon,lat]);else this.mk=new maplibregl.Marker({color:'#f5c400'}).setLngLat([lon,lat]).addTo(this.m)},
  zones(feats){const fc={type:'FeatureCollection',features:[]},pts={type:'FeatureCollection',features:[]};
@@ -636,11 +642,11 @@ const rasterMap={
   if(!window.L){await loadScript('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js');loadCss('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css')}
   $('live').innerHTML='';$('live').className='';
   const m=L.map('live',{zoomControl:false}).setView([35.6812,139.7671],16);L.control.zoom({position:'topright'}).addTo(m);this.m=m;
-  this.base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxNativeZoom:19,maxZoom:20,attribution:'© OpenStreetMap contributors'}).addTo(m);
+  this.base=(BASE==='gsi'?L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png',{maxNativeZoom:18,maxZoom:20,attribution:'地理院タイル'}):L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxNativeZoom:19,maxZoom:20,attribution:'© OpenStreetMap contributors'})).addTo(m);
   this.ph=L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',{maxNativeZoom:18,maxZoom:20,attribution:'地理院タイル(写真)'});
   this.cv=L.canvas({padding:.5});m.createPane('freePane').style.zIndex=390;this.fcv=L.canvas({padding:.5,pane:'freePane'});this.fg=L.layerGroup().addTo(m);this.pg=L.layerGroup();m.on('moveend',queueFree);this.rg=L.layerGroup().addTo(m);this.g=L.layerGroup().addTo(m);this.hiOn=true;
   m.on('click',e=>runLive(e.latlng.lat,e.latlng.lng));
-  $('mapNote').innerHTML='地図: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors / 写真: <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
+  $('mapNote').innerHTML=BASE==='gsi'?'地図: <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>':'地図: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors / 写真: <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
  },
  marker(lat,lon){if(this.mk)this.mk.setLatLng([lat,lon]);else this.mk=L.circleMarker([lat,lon],{radius:10,color:'#141a22',weight:2,fillColor:'#f5c400',fillOpacity:1}).addTo(this.m)},
  zones(feats){this.g.clearLayers();for(const f of feats){const r=RULES[f.k];if(!r||!f.ll)continue;const c=COL[r.lv]||COL.org;
@@ -752,6 +758,8 @@ async function drawFree(){
 const queueFree=()=>{clearTimeout(freeTimer);if(FREE)freeTimer=setTimeout(drawFree,250)};
 function setFree(on){FREE=on;$('lyFree').setAttribute('aria-pressed',on);$('freeNote').hidden=!on;drawFree()}
 $('lyFree').addEventListener('click',()=>setFree(!FREE));
+$('baseSel').value=BASE;
+$('baseSel').addEventListener('change',e=>{const v=e.target.value;try{localStorage.setItem('pc_base',v)}catch(x){}const q=new URLSearchParams(location.search);q.set('base',v);if(lastLL)q.set('ll',lastLL[0].toFixed(6)+','+lastLL[1].toFixed(6));location.search=q.toString()});
 function setLayer(photo){if(!MAP)return;MAP.photo(photo);$('lyMap').setAttribute('aria-pressed',!photo);$('lyPhoto').setAttribute('aria-pressed',photo)}
 $('lyMap').addEventListener('click',()=>setLayer(false));$('lyPhoto').addEventListener('click',()=>setLayer(true));
 function locate(){

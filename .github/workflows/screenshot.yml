@@ -1,0 +1,30 @@
+name: 画面写真を撮る
+on:
+  workflow_dispatch:
+    inputs:
+      points:
+        description: "緯度,経度;緯度,経度"
+        required: false
+        default: "35.692898,139.761126;35.7135,139.8655"
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: ブラウザを入れる
+        run: |
+          mkdir -p shots && cd tools && npm init -y >/dev/null && npm i playwright@1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+      - name: 撮る
+        env:
+          SHOT_POINTS: ${{ inputs.points }}
+        run: node tools/shots.mjs && ls shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots
