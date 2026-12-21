@@ -67,12 +67,16 @@ def main(src, dst):
     s = json.load(open(src, encoding="utf-8"))
     out = []
     for l in s["layers"]:
-        if (l.get("minzoom") or 0) >= 17 or "地下" in l["id"]:
-            continue                      # 17以上だけの細部と地下の線路は出さない
-        if l.get("maxzoom") == 17:
+        sl0 = l.get("source-layer")
+        if sl0 in ("RdEdg", "RdCompt") or "地下" in l["id"]:
+            continue                      # 17以上だけの道路の縁取りと地下の線路は出さない
+        if l["id"] == "水域" and l.get("maxzoom") == 17:
             del l["maxzoom"]
-        if "filter" in l:
-            l["filter"] = z16_filter(l["filter"])
+        if sl0 in ("RdCL", "RailCL"):     # 道路と線路はズーム16の線を太さを付けて使い続ける
+            if l.get("maxzoom") == 17:
+                del l["maxzoom"]
+            if "filter" in l:
+                l["filter"] = z16_filter(l["filter"])
         sl, p = l.get("source-layer"), l.get("paint", {})
         if l["type"] == "background" or sl == "AdmArea":
             tb = {(255, 255, 255): LAND, (190, 210, 255): WATER}
