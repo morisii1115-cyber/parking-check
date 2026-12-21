@@ -14,8 +14,10 @@ for (const b of ['std', 'gsi']) for (const [i, ll] of pts.entries()) {
   const box = await page.$('#mapbox');
   if (box) await box.screenshot({ path: `shots/${b}_${i}_map.png` });
   await page.screenshot({ path: `shots/${b}_${i}_full.png`, fullPage: false });
-  const ok = await page.evaluate(() => { try { MAP.m.setZoom(16.3); return true } catch (e) { return false } });
-  if (ok && box) { await page.waitForTimeout(5000); await box.screenshot({ path: `shots/${b}_${i}_z16.png` }) }
+  await page.goto(`${base}?base=${b}&ll=${ll}&z=16&shot=${Date.now()}`, { waitUntil: 'networkidle', timeout: 60000 }).catch(e => console.log('goto', e.message));
+  await page.waitForTimeout(8000);
+  const box2 = await page.$('#mapbox');
+  if (box2) await box2.screenshot({ path: `shots/${b}_${i}_z16.png` });
   await page.close();
 }
 await browser.close();

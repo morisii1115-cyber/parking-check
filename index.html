@@ -634,7 +634,7 @@ const vectorMap={
  bounds(){const b=this.m.getBounds();return{s:b.getSouth(),w:b.getWest(),n:b.getNorth(),e:b.getEast()}},
  zoom(){return this.m.getZoom()},
  photo(on){this.m.setLayoutProperty('photo','visibility',on?'visible':'none')},
- go(lat,lon){this.m.jumpTo({center:[lon,lat],zoom:18})},
+ go(lat,lon,z){this.m.jumpTo({center:[lon,lat],zoom:z||18})},
  resize(){this.m.resize()}
 };
 const rasterMap={
@@ -660,7 +660,7 @@ const rasterMap={
  bounds(){const b=this.m.getBounds();return{s:b.getSouth(),w:b.getWest(),n:b.getNorth(),e:b.getEast()}},
  zoom(){return this.m.getZoom()},
  photo(on){if(on){this.m.removeLayer(this.base);this.ph.addTo(this.m)}else{this.m.removeLayer(this.ph);this.base.addTo(this.m)}},
- go(lat,lon){this.m.setView([lat,lon],18)},
+ go(lat,lon,z){this.m.setView([lat,lon],z||18)},
  resize(){this.m.invalidateSize()}
 };
 let MAP=null;
@@ -706,7 +706,7 @@ async function startLive(){
  parkP=loadPark().then(()=>{if(parkRecs&&MAP.park){MAP.park(parkRecs.filter(recApplies));setHi(HI)}});
  kidxP=loadKIndex().then(()=>{if(kindex)$('mapNote').insertAdjacentHTML('beforeend',' / 規制: 公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」'+esc(kmeta.month||'')+'を加工して作成')});
  const qll=(new URLSearchParams(location.search).get('ll')||'').split(',').map(Number);
- if(qll.length===2&&qll.every(isFinite)){MAP.go(qll[0],qll[1]);runLive(qll[0],qll[1])}else locate();
+ if(qll.length===2&&qll.every(isFinite)){MAP.go(qll[0],qll[1],+new URLSearchParams(location.search).get('z')||18);runLive(qll[0],qll[1])}else locate();
 }
 $('result').addEventListener('click',e=>{const b=e.target.closest('[data-near]');if(!b||!MAP)return;const it=nearList[+b.dataset.near];if(!it)return;MAP.go(it.at[0],it.at[1]);runLive(it.at[0],it.at[1]);$('mapbox').scrollIntoView({behavior:'smooth',block:'start'})});
 function setHi(on){HI=on;$('lyPark').setAttribute('aria-pressed',on);$('parkNote').hidden=!on;if(MAP&&MAP.hi)MAP.hi(on)}

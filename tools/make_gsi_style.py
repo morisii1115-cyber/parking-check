@@ -68,8 +68,10 @@ def main(src, dst):
     out = []
     for l in s["layers"]:
         sl0 = l.get("source-layer")
-        if sl0 in ("RdEdg", "RdCompt") or "地下" in l["id"]:
-            continue                      # 17以上だけの道路の縁取りと地下の線路は出さない
+        if sl0 in ("RdEdg", "RdCompt", "RailTrCL") or "地下" in l["id"]:
+            continue                      # 17以上だけの道路の縁取り、軌道、地下の線路は出さない
+        if sl0 == "RdCL" and (l.get("minzoom") or 0) >= 11:
+            continue                      # ズーム11以上の道路は下で作り直す
         if l["id"] == "水域" and l.get("maxzoom") == 17:
             del l["maxzoom"]
         if sl0 in ("RdCL", "RailCL"):     # 道路と線路はズーム16の線を太さを付けて使い続ける
@@ -103,6 +105,32 @@ def main(src, dst):
                 lay["text-size"] = json.loads(json.dumps(scale(lay["text-size"], 1.15)).replace('["*", 2, ["var", "size"]]', '["*", 1.35, ["var", "size"]]'))
             p["text-halo-width"] = 1.5
         out.append(l)
+    # 道路(ズーム11以上): 種別で色分けし、幅は道路の幅区分から実寸に近く描く。ふち→塗りの順
+    W = ["case", ["has", "vt_width"], ["get", "vt_width"], ["match", ["get", "vt_rnkwidth"],
+         "3m未満", 300, "3m-5.5m未満", 450, "5.5m-13m未満", 900, "13m-19.5m未満", 1800, "19.5m以上", 2700, 900]]
+    W2 = ["match", ["get", "vt_rnkwidth"], "3m未満", 700, "3m-5.5m未満", 1200, "5.5m-13m未満", 1700,
+          "13m-19.5m未満", 2200, "19.5m以上", 2700, 1700]
+
+    def width(extra):
+        return ["interpolate", ["exponential", 2], ["zoom"], 11, 1 + extra / 100, 14,
+                ["*", 2 ** -9, ["+", W2, extra * 4]], 23, ["+", W, extra * 30]]
+    kind = ["case", ["==", ["get", "vt_motorway"], 1], "m",
+            ["match", ["get", "vt_rdctg"], "高速自動車国道等", "m", "国道", "n", "都道府県道", "p", "o"]]
+    fill = ["match", kind, "m", "#f6b26b", "n", "#ffd966", "p", "#fff1b0", "#ffffff"]
+    edge = ["match", kind, "m", "#c8782c", "n", "#d4a72c", "p", "#d9c27a", "#c4c4c4"]
+    flt = ["all", ["!=", ["get", "vt_rnkwidth"], "不明"],
+           ["!", ["in", ["get", "vt_code"], ["literal", [2724, 2734]]]], NOT17]
+    tunnel = ["in", ["get", "vt_code"], ["literal", [2704, 2714]]]
+    roads = [
+        {"id": "道路ふち", "type": "line", "source": "v", "source-layer": "RdCL", "minzoom": 11, "filter": flt,
+         "layout": {"line-cap": "round", "line-join": "round", "line-sort-key": ["coalesce", ["get", "vt_lvorder"], 0]},
+         "paint": {"line-color": edge, "line-width": width(1.5), "line-opacity": ["case", tunnel, 0.35, 1]}},
+        {"id": "道路", "type": "line", "source": "v", "source-layer": "RdCL", "minzoom": 11, "filter": flt,
+         "layout": {"line-cap": "round", "line-join": "round", "line-sort-key": ["coalesce", ["get", "vt_lvorder"], 0]},
+         "paint": {"line-color": fill, "line-width": width(0), "line-opacity": ["case", tunnel, 0.35, 1]}},
+    ]
+    at = min(i for i, l in enumerate(out) if l.get("source-layer") in ("RailCL", "BldA"))
+    out[at:at] = roads
     # 建物を立体に(高さのデータはないので、建物の種類でおおよその高さを決めた見た目だけ)
     idx = max(i for i, l in enumerate(out) if l.get("source-layer") == "BldA") + 1
     out.insert(idx, {
