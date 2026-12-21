@@ -102,7 +102,7 @@ def main(src, dst):
         elif sl == "Anno" and l["type"] == "symbol":
             lay = l.setdefault("layout", {})
             if "text-size" in lay:   # 文字を少し大きく(ズーム17以上で2倍になる指定は1.35倍に抑える)
-                lay["text-size"] = json.loads(json.dumps(scale(lay["text-size"], 1.15)).replace('["*", 1.15, ["*", 2, ["var", "size"]]]', '["*", 1.5, ["var", "size"]]'))
+                lay["text-size"] = json.loads(json.dumps(scale(lay["text-size"], 1.15)).replace('["*", 1.15, ["*", 2, ["var", "size"]]]', '["*", 1.5, ["var", "size"]]').replace('["*", 2, ["var", "size"]]', '["*", 1.3, ["var", "size"]]'))
             p["text-halo-width"] = 1.5
         out.append(l)
     # 道路(ズーム11以上): 種別で色分けし、幅は道路の幅区分から実寸に近く描く。ふち→塗りの順
