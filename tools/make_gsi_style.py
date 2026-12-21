@@ -118,8 +118,8 @@ def main(src, dst):
     kind = ["case", ["==", ["get", "vt_motorway"], 1], "m",
             ["match", ["get", "vt_rdctg"], "高速自動車国道等", "m", "国道", "n", "都道府県道", "p",
              ["match", ["get", "vt_rnkwidth"], ["13m-19.5m未満", "19.5m以上"], "n", "o"]]]
-    fill = ["match", kind, "m", "#f6b26b", "n", "#ffd966", "p", "#fff1b0", "#ffffff"]
-    edge = ["match", kind, "m", "#c8782c", "n", "#d4a72c", "p", "#d9c27a", "#c4c4c4"]
+    fill = ["match", kind, "m", "#f9c27a", "n", "#ffe7a1", "p", "#fff4cc", "#ffffff"]
+    edge = ["match", kind, "m", "#d18a3c", "n", "#e0b84f", "p", "#e3cf8a", "#c4c4c4"]
     flt = ["all", ["!=", ["get", "vt_rnkwidth"], "不明"],
            ["!", ["in", ["get", "vt_code"], ["literal", [2724, 2734]]]], NOT17]
     tunnel = ["in", ["get", "vt_code"], ["literal", [2704, 2714]]]
