@@ -588,7 +588,7 @@ const vectorMap={
   try{await loadScript('https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js');loadCss('https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css')}
   catch(e){await loadScript('https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js');loadCss('https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css')}
   if(BASE==='gsi'){if(!window.pmtiles)await loadScript('https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js').catch(()=>loadScript('https://cdn.jsdelivr.net/npm/pmtiles@3.2.1/dist/pmtiles.js'));if(!this.pmp){this.pmp=new pmtiles.Protocol();maplibregl.addProtocol('pmtiles',this.pmp.tile)}}
-  const m=new maplibregl.Map({container:'live',style:BASE==='gsi'?'styles/gsi.json':STYLE,center:[139.7671,35.6812],zoom:16,attributionControl:{compact:true}});
+  const m=new maplibregl.Map({container:'live',style:BASE==='gsi'?'styles/gsi.json?v=5':STYLE,center:[139.7671,35.6812],zoom:16,attributionControl:{compact:true}});
   await new Promise((ok,ng)=>{const t=setTimeout(()=>ng(new Error('ベクトル地図が時間内に出ない')),10000);
    m.once('load',()=>{clearTimeout(t);ok()});m.on('error',e=>{if(!m.isStyleLoaded()){clearTimeout(t);ng(new Error('ベクトル地図エラー: '+((e&&e.error&&e.error.message)||'').slice(0,120)))}})})
    .catch(e=>{try{m.remove()}catch(x){}throw e});
