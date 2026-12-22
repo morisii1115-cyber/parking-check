@@ -122,7 +122,7 @@ pre,.scroll{overflow-x:auto}
 <svg id="demo" viewBox="-2 -17 104 48" role="img" aria-label="サンプルの街区。道路をタップすると車を置いて判定します"></svg>
 </div>
 <div id="timerBar" hidden></div>
-<label class="f basesel">地図の見た目<select id="baseSel"><option value="std">今の地図(標準)</option><option value="gsi">地理院ベース(見やすく加工)</option></select></label>
+<label class="f basesel">地図の見た目<select id="baseSel"><option value="gsi">地理院ベース(標準)</option><option value="std">OpenFreeMap(お店の名前つき)</option></select></label>
 <p class="note" id="mapNote">道路をタップすると、そこに車を置いて判定します。</p>
 <p class="note" id="diag"></p>
 <p class="note" id="parkNote" hidden><b style="color:#1e50a2">青の太線</b>は白枠(時間制限駐車区間)、<b style="color:#1f8a4c">緑の太線</b>は標識で駐車・停車が認められた区間です。区間の中でも交差点や横断歩道の近くなど法律で禁止の場所があり、データにない規制もあるので、現地の標識と枠で確かめてください。</p>
@@ -432,8 +432,8 @@ $('demo').addEventListener('click',e=>{
 /* ---------- 実地図モード(スマホで開いたとき・サーバーに置いたとき) ---------- */
 let live=false,lastLL=null,lastFeats=null;
 const STYLE='https://tiles.openfreemap.org/styles/liberty';
-// 地図の見た目: std=今の地図(OpenFreeMap)、gsi=国土地理院のベクトルタイルを見やすく加工したもの
-const BASE=(()=>{const q=new URLSearchParams(location.search).get('base');if(q==='gsi'||q==='std')return q;try{return localStorage.getItem('pc_base')||'std'}catch(e){return'std'}})();
+// 地図の見た目: gsi=国土地理院のベクトルタイルを見やすく加工したもの(既定)、std=OpenFreeMap
+const BASE=(()=>{const q=new URLSearchParams(location.search).get('base');if(q==='gsi'||q==='std')return q;try{return localStorage.getItem('pc_base2')||'gsi'}catch(e){return'gsi'}})();
 const GSI_NOTE='地図: <a href="https://github.com/gsi-cyberjapan/optimal_bvmap">国土地理院最適化ベクトルタイル</a>を加工して作成 / 写真: <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
 const ROADS='^(trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)$';
 const EPS=['https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
@@ -759,7 +759,7 @@ const queueFree=()=>{clearTimeout(freeTimer);if(FREE)freeTimer=setTimeout(drawFr
 function setFree(on){FREE=on;$('lyFree').setAttribute('aria-pressed',on);$('freeNote').hidden=!on;drawFree()}
 $('lyFree').addEventListener('click',()=>setFree(!FREE));
 $('baseSel').value=BASE;
-$('baseSel').addEventListener('change',e=>{const v=e.target.value;try{localStorage.setItem('pc_base',v)}catch(x){}const q=new URLSearchParams(location.search);q.set('base',v);if(lastLL)q.set('ll',lastLL[0].toFixed(6)+','+lastLL[1].toFixed(6));location.search=q.toString()});
+$('baseSel').addEventListener('change',e=>{const v=e.target.value;try{localStorage.setItem('pc_base2',v)}catch(x){}const q=new URLSearchParams(location.search);q.set('base',v);if(lastLL)q.set('ll',lastLL[0].toFixed(6)+','+lastLL[1].toFixed(6));location.search=q.toString()});
 function setLayer(photo){if(!MAP)return;MAP.photo(photo);$('lyMap').setAttribute('aria-pressed',!photo);$('lyPhoto').setAttribute('aria-pressed',photo)}
 $('lyMap').addEventListener('click',()=>setLayer(false));$('lyPhoto').addEventListener('click',()=>setLayer(true));
 function locate(){
