@@ -52,6 +52,13 @@ ul.cau{margin:0 0 12px;padding-left:20px;font-size:15px}ul.cau li{margin:4px 0}
 details.more{margin:4px 0 8px}details.more summary{cursor:pointer;color:var(--sub);font-size:14px;padding:6px 0}
 #timerBar{position:fixed;left:10px;right:10px;bottom:10px;z-index:2000;background:#141a22;color:#fff;border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;box-shadow:0 2px 10px #0006}#timerBar[hidden]{display:none}#timerBar b{flex:1}#timerBar .b{min-height:36px;background:#fff;color:#141a22}
 label.basesel{margin:8px 0 0;flex-direction:row;align-items:center;gap:8px}.basesel select{min-height:36px;font-size:14px;padding:4px 8px}
+
+.sbar{margin-bottom:8px}.sbar input{flex:1;min-width:0;font:500 16px "Noto Sans JP";min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px}
+#qres{display:grid;gap:6px;margin:0 0 8px}#qres button{text-align:left;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 12px;font:500 15px "Noto Sans JP";cursor:pointer}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px}
+#mine{margin-top:12px}#mine summary{cursor:pointer;font-weight:700;padding:4px 0}#mine details+details{margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+.item{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;display:grid;gap:4px}.item b{font-size:15px}.item .row{display:flex;flex-wrap:wrap;gap:6px}.item .row button{min-height:34px;font-size:13px;padding:4px 10px}
+.item img{max-width:100%;max-height:180px;border-radius:8px;object-fit:cover}
 .v-red{background:var(--red2)}.v-org{background:var(--org2)}.v-blu{background:var(--blue2)}.v-gry{background:var(--grn2)}
 ul.hits{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
 ul.hits li{border-left:5px solid var(--line);padding:6px 10px;background:var(--bg);border-radius:0 8px 8px 0;font-size:15px}
@@ -114,8 +121,11 @@ pre,.scroll{overflow-x:auto}
 <div class="bar">
 <button class="b p" id="btnHere">現在地で調べる</button>
 <label class="f">車種<select id="veh" style="max-width:9.5em"><option value="1">普通車</option><option value="3">普通貨物</option><option value="2">二輪・原付</option><option value="0">大型車</option></select></label>
+<label class="f">日付<input type="date" id="dt"></label>
 <label class="f">時刻<input type="time" id="tm"></label>
 </div>
+<div class="bar sbar"><input type="search" id="q" placeholder="住所や地名で探す(例: 千代田区神田錦町3)" enterkeyhint="search"><button class="b" id="btnQ">探す</button></div>
+<div id="qres"></div>
 <div id="mapbox">
 <div id="layerBar" hidden><button id="lyMap" aria-pressed="true">地図</button><button id="lyPhoto" aria-pressed="false">航空写真</button><button id="lyPark" aria-pressed="true">停められる所</button><button id="lyFree" aria-pressed="false">標識なし</button></div>
 <div id="live"></div>
@@ -132,6 +142,11 @@ pre,.scroll{overflow-x:auto}
 
 <div>
 <div id="result" class="card"><p class="note">場所を選ぶと、ここに判定が出ます。</p></div>
+<div id="mine" class="card">
+<details id="sitesBox" open><summary>よく行く現場</summary><div id="sites"><p class="note">判定のあとに「現場として保存」を押すと、ここに並びます。</p></div></details>
+<details id="parkedBox"><summary>停めた記録</summary><div id="parked"><p class="note">判定のあとに「ここに停めた」を押すと、場所と時刻を残します。</p></div></details>
+<input type="file" id="recPhoto" accept="image/*" capture="environment" hidden>
+</div>
 </div>
 </div>
 </section>
@@ -204,6 +219,10 @@ pre,.scroll{overflow-x:auto}
 <script>
 {
 const $=id=>document.getElementById(id);
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const selDate=()=>{const v=($('dt')&&$('dt').value)||'';const m=v.match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?new Date(+m[1],+m[2]-1,+m[3]):new Date()};
+const isToday=()=>ymd(selDate())===ymd(new Date());
+const fmtDate=d=>`${d.getMonth()+1}月${d.getDate()}日(${'日月火水木金土'[d.getDay()]})`;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- 法令・反則金データ ---------- */
@@ -299,8 +318,8 @@ function roadNote(road){
  if(!road.w&&road.cls>=5&&road.cls<=7&&road.lanes<2)return{t:'この道の幅はデータにありません。右側に3.5m残らない狭い道なら駐車できません(45条2項)'};
  return null;
 }
-function renderResult(res,est){
- const veh=FI(),{v,hits,tl}=res,ctx=est?LCTX:{};
+function summarize(res,est,ctx){
+ const {v,hits,tl}=res;ctx=ctx||{};
  const red=hits.filter(h=>h.lv==='red'),org=hits.filter(h=>h.lv==='org'),near=hits.filter(h=>h.q),later=hits.filter(h=>h.later);
  const tlOn=v.fine===4,rn=roadNote(ctx.road),narrow=rn&&rn.ng;
  let line,stop,park,cls=v.c,ic=v.ic;
@@ -324,13 +343,19 @@ function renderResult(res,est){
  if(red.some(h=>/バス停/.test(h.t)))cau.push('バス停の10m以内は、そのバスの運行時間中が駐停車禁止です(44条)');
  if(rn&&!rn.ng)cau.push(rn.t);
  if(park==='要確認'||park==='OK')cau.push('データにない標識や白線もあります。現地の標識を見てください。同じ場所に昼12時間・夜8時間以上は車庫法違反です');
- if(ctx.hol&&hits.some(h=>h.f))cau.push(`今日は${ctx.hol}として曜日の規制を判定しています`);
+ if(ctx.hol&&hits.some(h=>h.f))cau.push(`${isToday()?'今日':'この日'}は${ctx.hol}として曜日の規制を判定しています`);
  // タイマー
  const tm=[];
  if(stop==='OK'&&park!=='OK')tm.push([5,'積み下ろし5分']);
  if(tlOn){const m=tl.m||parseInt(tl.max)||0;if(m)tm.push([m,`白枠の上限${m}分`])}
  for(const h of later){const f=h.f;if(f&&f.startIn!=null&&f.startIn<=180){tm.push([f.startIn,`${RNAME[f.code]||'規制'}の開始まで`]);break}}
  if(park==='要確認'&&est)tm.push([new Date().getHours()>=17||new Date().getHours()<6?480:720,'車庫法の目安']);
+ if(est&&!isToday())tm.length=0; // 今日以外の判定ではタイマーを出さない
+ return{v,hits,tl,line,stop,park,cls,ic,why,cau,tm,narrow,pc};
+}
+let LASTSUM=null;
+function renderResult(res,est){
+ const veh=FI(),S=summarize(res,est,est?LCTX:{}),{v,hits,line,stop,park,cls,ic,why,cau,tm,narrow,pc}=S;LASTSUM=S;
  let fine='';
  if(v.fine===0)fine=fineBox(FINES[0],FINES[2],veh);
  else if(v.fine===1||narrow)fine=fineBox(FINES[1],FINES[3],veh);
@@ -342,6 +367,8 @@ function renderResult(res,est){
   +(cau.length?`<h3>注意</h3><ul class="cau">${cau.slice(0,3).map(c=>`<li>${esc(c)}</li>`).join('')}</ul>`:'')
   +(tm.length?`<div class="tmrs">${tm.map(([m,l])=>`<button class="b" data-timer="${m}" data-tl="${esc(l)}">⏱ ${esc(l)}${/まで|目安/.test(l)?`(${m>=60?Math.floor(m/60)+'時間'+(m%60?m%60+'分':''):m+'分'})`:''}</button>`).join('')}</div>`:'')
   +`<details class="more"><summary>くわしく(${rest.length?'ほかの理由・':''}違反の金額・現地の確認リスト)</summary>${rest.length?`<ul class="hits">${rest.map(li).join('')}</ul>`:''}${fine}<h3>現地で確認すること</h3><ul class="chk">${CHECK.map(c=>`<li>${c}</li>`).join('')}</ul>${cau.length>3?`<ul class="cau">${cau.slice(3).map(c=>`<li>${esc(c)}</li>`).join('')}</ul>`:''}</details>`
+  +(est?`<div class="acts"><button class="b" data-act="park">🅿 ここに停めた</button><button class="b" data-act="site">現場として保存</button></div>`:'')
+  +(est&&!isToday()?`<p class="note">${esc(fmtDate(selDate()))}の判定です。</p>`:'')
   +(est?'<p class="note">距離は地図データからの推定です。</p>':'');
 }
 /* タイマー(画面を開いている間に、振動・音・通知で知らせる) */
@@ -526,7 +553,7 @@ function nearestPark(lat,lon,max=1000){
 function parkHtml(){
  if(!parkRecs)return'';
  if(!nearList.length)return'<h3>近くの白枠・駐車可の区間</h3><p class="note">1km以内に、データ上の白枠・駐車可の区間はありません。</p>';
- const now=toMin($('tm').value||'12:00'),dow=new Date();
+ const now=toMin($('tm').value||'12:00'),dow=selDate();
  return'<h3>近くの白枠・駐車可の区間</h3><div class="near">'+nearList.map((it,i)=>{const r=it.r,o=r.o||[];
   const on=recActive(r,now,dow);
   const when=o.filter(s=>s.t||s.w).map(s=>(s.w?WD[s.w]||'':'')+(s.t?hm(s.t[0])+'〜'+hm(s.t[1]):'')).filter(Boolean).join('、')||'時間の指定なし';
@@ -561,7 +588,7 @@ const holName=d=>jpHolidays(d.getFullYear())[(d.getMonth()+1)+'-'+d.getDate()]||
 function dayOk(w,dt){if(!w||w===99)return true;const d=dt.getDay(),hol=!!holName(dt);return{1:d===0||d===6,2:d===0||d===6||hol,3:d===0||hol,4:d===6,5:d===0,6:hol}[w]??true}
 function slotOn(s,now,dow){return(!s.t||inT(now,Math.floor(s.t[0]/100)*60+s.t[0]%100,Math.floor(s.t[1]/100)*60+s.t[1]%100))&&dayOk(s.w,dow)}
 function regFeats(list){
- const now=toMin($('tm').value||'12:00'),dow=new Date(),out=[];
+ const now=toMin($('tm').value||'12:00'),dow=selDate(),out=[];
  for(const it of list){if(!it.hit)continue;const r=it.r;
   const o=r.o||[],na=!recApplies(r),active=!na&&recActive(r,now,dow);
   const when=o.filter(s=>s.t||s.w).map(s=>(s.w?WD[s.w]||'':'')+(s.t?hm(s.t[0])+'〜'+hm(s.t[1]):'')).filter(Boolean).join('、');
@@ -674,7 +701,7 @@ function judgeLive(){
  const det=$('result').querySelector('details');(det||$('result').lastChild).insertAdjacentHTML(det?'beforebegin':'afterend',parkHtml());
 }
 async function runLive(lat,lon){
- lastLL=[lat,lon];lastFeats=null;MAP.marker(lat,lon);
+ placeName='';lastLL=[lat,lon];lastFeats=null;MAP.marker(lat,lon);
  $('result').innerHTML='<p class="note">周辺のデータを調べています…</p>';
  const t0=performance.now();
  try{
@@ -685,7 +712,7 @@ async function runLive(lat,lon){
   try{await kidxP;await parkP;lastRegs=await kiseiNear(lat,lon)}catch(e){lastRegs=[];diag('規制データ: '+e.message)}
   if(lastLL[0]!==lat||lastLL[1]!==lon)return;
   let road=null;try{road=await roadAt(lat,lon)}catch(e){}
-  const hn=holName(new Date());LCTX={road,hol:hn};
+  const hn=holName(selDate());LCTX={road,hol:hn};
   lastFeats=feats;MAP.zones(lastFeats);MAP.regs(lastRegs);judgeLive();
   $('result').insertAdjacentHTML('beforeend',`<p class="note">周辺データ: ${esc(src)}・${((performance.now()-t0)/1000).toFixed(1)}秒</p>`);
  }catch(err){$('result').innerHTML=`<p class="note">周辺データを取得できませんでした(${esc(err.message)})。</p>`;diag('周辺データ: '+err.message)}
@@ -704,7 +731,7 @@ async function startLive(){
  // 外部データに届くかの確認(結果は画面下に表示)
  idxP=loadIndex();
  parkP=loadPark().then(()=>{if(parkRecs&&MAP.park){MAP.park(parkRecs.filter(recApplies));setHi(HI)}});
- kidxP=loadKIndex().then(()=>{if(kindex)$('mapNote').insertAdjacentHTML('beforeend',' / 規制: 公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」'+esc(kmeta.month||'')+'を加工して作成')});
+ kidxP=loadKIndex().then(()=>{setTimeout(refreshSites,0);if(kindex)$('mapNote').insertAdjacentHTML('beforeend',' / 規制: 公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」'+esc(kmeta.month||'')+'を加工して作成')});
  const qll=(new URLSearchParams(location.search).get('ll')||'').split(',').map(Number);
  if(qll.length===2&&qll.every(isFinite)){MAP.go(qll[0],qll[1],+new URLSearchParams(location.search).get('z')||18);runLive(qll[0],qll[1])}else locate();
 }
@@ -758,6 +785,79 @@ async function drawFree(){
 const queueFree=()=>{clearTimeout(freeTimer);if(FREE)freeTimer=setTimeout(drawFree,250)};
 function setFree(on){FREE=on;$('lyFree').setAttribute('aria-pressed',on);$('freeNote').hidden=!on;drawFree()}
 $('lyFree').addEventListener('click',()=>setFree(!FREE));
+
+/* ---------- 住所で探す(国土地理院の住所検索) ---------- */
+let placeName='';
+async function addrSearch(){
+ const q=$('q').value.trim();if(!q)return;
+ if(!live||!MAP){$('qres').innerHTML='<p class="note">地図が使えるときだけ探せます。</p>';return}
+ $('qres').innerHTML='<p class="note">探しています…</p>';
+ try{const r=await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q='+encodeURIComponent(q));if(!r.ok)throw new Error('HTTP '+r.status);
+  const j=(await r.json()).filter(f=>f&&f.geometry&&f.geometry.coordinates).slice(0,6);
+  if(!j.length){$('qres').innerHTML='<p class="note">見つかりませんでした。建物名は出ないことがあるので、住所や地名で試してください。</p>';return}
+  qList=j;$('qres').innerHTML=j.map((f,i)=>`<button data-qi="${i}">${esc(f.properties&&f.properties.title||q)}</button>`).join('');
+ }catch(e){$('qres').innerHTML='<p class="note">住所検索につながりませんでした。</p>';diag('住所検索: '+e.message)}
+}
+let qList=[];
+$('btnQ').addEventListener('click',addrSearch);
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addrSearch()}});
+$('qres').addEventListener('click',e=>{const b=e.target.closest('[data-qi]');if(!b)return;const f=qList[+b.dataset.qi];const[lon,lat]=f.geometry.coordinates;placeName=f.properties&&f.properties.title||'';$('qres').innerHTML='';MAP.go(lat,lon);runLive(lat,lon).then(()=>{placeName=f.properties&&f.properties.title||''})});
+
+/* ---------- よく行く現場・停めた記録(この端末の中だけに保存) ---------- */
+const LS=(k,d)=>{try{return JSON.parse(localStorage.getItem(k)||'null')??d}catch(e){return d}};
+const LSset=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+const tstr=t=>{const d=new Date(t);return`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`};
+async function verdictAt(lat,lon){
+ await idxP;await kidxP;await parkP;const feats=await localFeats(lat,lon);if(!feats)return null;
+ const regs=await kiseiNear(lat,lon);let road=null;try{road=await roadAt(lat,lon)}catch(e){}
+ const res=judge({x1:0,y1:0,x2:0,y2:0},feats.concat(regFeats(regs)),{time:$('tm').value,est:true});
+ return summarize(res,true,{road,hol:holName(selDate())});
+}
+let siteSeq=0;
+async function refreshSites(){
+ const box=$('sites');if(!box)return;const list=LS('pc_sites',[]),seq=++siteSeq;
+ if(!list.length){box.innerHTML='<p class="note">判定のあとに「現場として保存」を押すと、ここに並びます。</p>';return}
+ box.innerHTML=`<p class="note">${esc(isToday()?'いま':fmtDate(selDate()))} ${esc($('tm').value)}の判定です。</p>`+list.map(s=>`<div class="item" data-sid="${s.id}"><b>${esc(s.name)}</b><span class="note sv">調べています…</span><div class="row"><button class="b" data-sgo="${s.id}">地図で見る</button><button class="b" data-sdel="${s.id}">消す</button></div></div>`).join('');
+ for(const s of list){let html;
+  try{const S=await verdictAt(s.lat,s.lon);html=S?`${esc(S.line)} <span class="pl ${S.pc(S.stop)}">停車 ${S.stop}</span> <span class="pl ${S.pc(S.park)}">駐車 ${S.park}</span>`:'内蔵データの範囲外です'}catch(e){html='判定できませんでした'}
+  if(seq!==siteSeq)return;const el=box.querySelector(`[data-sid="${s.id}"] .sv`);if(el)el.innerHTML=html}
+}
+function saveSite(){
+ if(!lastLL)return;const name=prompt('現場の名前',placeName||'現場');if(name===null)return;
+ const list=LS('pc_sites',[]);list.unshift({id:Date.now(),name:name.trim()||'現場',lat:+lastLL[0].toFixed(6),lon:+lastLL[1].toFixed(6)});
+ LSset('pc_sites',list.slice(0,30));$('sitesBox').open=true;refreshSites();
+}
+function renderParked(){
+ const box=$('parked'),list=LS('pc_parked',[]);
+ if(!list.length){box.innerHTML='<p class="note">判定のあとに「ここに停めた」を押すと、場所と時刻を残します。</p>';return}
+ box.innerHTML=list.map(r=>`<div class="item"><b>${esc(tstr(r.at))} ${esc(r.name||'')}</b><span class="note">${esc(r.line||'')}・停めてから${Math.max(0,Math.round((Date.now()-r.at)/60000))}分</span>${r.photo?`<img src="${r.photo}" alt="標識の写真">`:''}<div class="row"><button class="b" data-pgo="${r.id}">地図で見る</button><button class="b" data-pph="${r.id}">${r.photo?'写真を撮り直す':'標識の写真を付ける'}</button><button class="b" data-pdel="${r.id}">消す</button></div></div>`).join('')
+  +'<p class="note">記録と写真はこの端末の中だけに残ります。</p>';
+}
+function parkHere(){
+ if(!lastLL||!LASTSUM)return;
+ const rec={id:Date.now(),at:Date.now(),lat:+lastLL[0].toFixed(6),lon:+lastLL[1].toFixed(6),name:placeName||'',line:LASTSUM.line};
+ const list=LS('pc_parked',[]);list.unshift(rec);
+ while(!LSset('pc_parked',list.slice(0,20))){const i=list.map(r=>!!r.photo).lastIndexOf(true);if(i<0)break;delete list[i].photo}
+ const t=LASTSUM.tm.find(x=>/白枠/.test(x[1]))||LASTSUM.tm[0];if(t)startTimer(t[0],t[1]);
+ $('parkedBox').open=true;renderParked();
+}
+let photoFor=null;
+function addPhoto(id){photoFor=id;$('recPhoto').value='';$('recPhoto').click()}
+$('recPhoto').addEventListener('change',e=>{const f=e.target.files[0];if(!f||!photoFor)return;const img=new Image(),u=URL.createObjectURL(f);
+ img.onload=()=>{const k=Math.min(1,900/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);
+  const list=LS('pc_parked',[]),r=list.find(x=>x.id===photoFor);if(!r)return;r.photo=c.toDataURL('image/jpeg',0.7);
+  while(!LSset('pc_parked',list)){const i=list.map(x=>!!x.photo&&x!==r).lastIndexOf(true);if(i<0){delete r.photo;LSset('pc_parked',list);alert('端末の保存場所が足りず、写真を残せませんでした。');break}delete list[i].photo}
+  renderParked()};img.src=u});
+document.addEventListener('click',e=>{
+ const a=e.target.closest('[data-act]');if(a){a.dataset.act==='park'?parkHere():saveSite();return}
+ const g=e.target.closest('[data-sgo],[data-pgo]');if(g&&MAP){const id=+(g.dataset.sgo||g.dataset.pgo),it=(g.dataset.sgo?LS('pc_sites',[]):LS('pc_parked',[])).find(x=>x.id===id);if(it){placeName=it.name||'';MAP.go(it.lat,it.lon);runLive(it.lat,it.lon).then(()=>{placeName=it.name||''});$('mapbox').scrollIntoView({behavior:'smooth',block:'start'})}return}
+ const sd=e.target.closest('[data-sdel]');if(sd){if(confirm('この現場を消しますか?')){LSset('pc_sites',LS('pc_sites',[]).filter(x=>x.id!==+sd.dataset.sdel));refreshSites()}return}
+ const pd=e.target.closest('[data-pdel]');if(pd){if(confirm('この記録を消しますか?')){LSset('pc_parked',LS('pc_parked',[]).filter(x=>x.id!==+pd.dataset.pdel));renderParked()}return}
+ const pp=e.target.closest('[data-pph]');if(pp)addPhoto(+pp.dataset.pph);
+});
+$('sitesBox').addEventListener('toggle',()=>{if($('sitesBox').open)refreshSites()});
+setInterval(()=>{if($('parkedBox').open&&LS('pc_parked',[]).length)renderParked()},60000);
+renderParked();
 $('baseSel').value=BASE;
 $('baseSel').addEventListener('change',e=>{const v=e.target.value;try{localStorage.setItem('pc_base2',v)}catch(x){}const q=new URLSearchParams(location.search);q.set('base',v);if(lastLL)q.set('ll',lastLL[0].toFixed(6)+','+lastLL[1].toFixed(6));location.search=q.toString()});
 function setLayer(photo){if(!MAP)return;MAP.photo(photo);$('lyMap').setAttribute('aria-pressed',!photo);$('lyPhoto').setAttribute('aria-pressed',photo)}
@@ -773,8 +873,9 @@ function startDemo(){
 }
 $('btnHere').addEventListener('click',locate);
 $('veh').addEventListener('change',()=>{if(live){if(parkRecs&&MAP&&MAP.park){MAP.park(parkRecs.filter(recApplies));setHi(HI)}judgeLive();queueFree()}else if(car){const cx=(car.x1+car.x2)/2,cy=(car.y1+car.y2)/2;placeCar(cx,cy)}});
-$('tm').addEventListener('change',()=>{if(live)judgeLive();else runDemo()});
-{const d=new Date();$('tm').value=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+$('tm').addEventListener('change',()=>{if(live)judgeLive();else runDemo();refreshSites()});
+$('dt').addEventListener('change',()=>{if(live&&lastLL){LCTX.hol=holName(selDate());judgeLive()}else if(!live)runDemo();refreshSites()});
+{const d=new Date();$('tm').value=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');$('dt').value=ymd(d)}
 // 地図画像が読めるかで判定(claude.aiの中では読めない)
 {const img=new Image();let done=false;const fin=ok=>{if(done)return;done=true;ok?startLive():startDemo()};
  img.onload=()=>fin(true);img.onerror=()=>fin(false);setTimeout(()=>fin(false),5000);
