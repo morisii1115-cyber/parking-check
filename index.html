@@ -58,6 +58,7 @@ label.basesel{margin:8px 0 0;flex-direction:row;align-items:center;gap:8px}.base
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px}
 #mine{margin-top:12px}#mine summary{cursor:pointer;font-weight:700;padding:4px 0}#mine details+details{margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
 .item{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;display:grid;gap:4px}.item b{font-size:15px}.item .row{display:flex;flex-wrap:wrap;gap:6px}.item .row button{min-height:34px;font-size:13px;padding:4px 10px}
+#mine .bk{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}#mine .bk .row{display:flex;flex-wrap:wrap;gap:6px}#mine .bk button{min-height:38px}
 .item img{max-width:100%;max-height:180px;border-radius:8px;object-fit:cover}
 .v-red{background:var(--red2)}.v-org{background:var(--org2)}.v-blu{background:var(--blue2)}.v-gry{background:var(--grn2)}
 ul.hits{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
@@ -146,6 +147,7 @@ pre,.scroll{overflow-x:auto}
 <details id="sitesBox" open><summary>よく行く現場</summary><div id="sites"><p class="note">判定のあとに「現場として保存」を押すと、ここに並びます。</p></div></details>
 <details id="parkedBox"><summary>停めた記録</summary><div id="parked"><p class="note">判定のあとに「ここに停めた」を押すと、場所と時刻を残します。</p></div></details>
 <input type="file" id="recPhoto" accept="image/*" capture="environment" hidden>
+<div class="bk"><p class="note">現場と記録はこの端末の中だけに残ります。機種変更やブラウザのデータ消去の前に書き出しておくと、あとで読み込めます。</p><div class="row"><button class="b" id="btnExp">ファイルに書き出す</button><button class="b" id="btnImp">ファイルから読み込む</button></div><p class="note" id="bkMsg" aria-live="polite"></p><input type="file" id="impFile" accept=".json,application/json" hidden></div>
 </div>
 </div>
 </div>
@@ -833,7 +835,7 @@ function renderParked(){
  const box=$('parked'),list=LS('pc_parked',[]);
  if(!list.length){box.innerHTML='<p class="note">判定のあとに「ここに停めた」を押すと、場所と時刻を残します。</p>';return}
  box.innerHTML=list.map(r=>`<div class="item"><b>${esc(tstr(r.at))} ${esc(r.name||'')}</b><span class="note">${esc(r.line||'')}・停めてから${Math.max(0,Math.round((Date.now()-r.at)/60000))}分</span>${r.photo?`<img src="${r.photo}" alt="標識の写真">`:''}<div class="row"><button class="b" data-pgo="${r.id}">地図で見る</button><button class="b" data-pph="${r.id}">${r.photo?'写真を撮り直す':'標識の写真を付ける'}</button><button class="b" data-pdel="${r.id}">消す</button></div></div>`).join('')
-  +'<p class="note">記録と写真はこの端末の中だけに残ります。</p>';
+  ;
 }
 function parkHere(){
  if(!lastLL||!LASTSUM)return;
@@ -860,6 +862,37 @@ document.addEventListener('click',e=>{
 $('sitesBox').addEventListener('toggle',()=>{if($('sitesBox').open)refreshSites()});
 setInterval(()=>{if($('parkedBox').open&&LS('pc_parked',[]).length)renderParked()},60000);
 renderParked();
+/* 書き出し・読み込み(機種変更やデータ消去に備える) */
+function bkMsg(t){$('bkMsg').textContent=t}
+function exportData(){
+ const sites=LS('pc_sites',[]),parked=LS('pc_parked',[]);
+ if(!sites.length&&!parked.length){bkMsg('書き出すものがまだありません。');return}
+ const d=new Date(),name=`parking-check-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.json`;
+ const blob=new Blob([JSON.stringify({app:'parking-check',v:1,at:Date.now(),sites,parked})],{type:'application/json'});
+ const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);
+ bkMsg(`「${name}」を書き出しました(現場${sites.length}件・記録${parked.length}件)。スマホなら「ダウンロード」フォルダに入ります。新しいスマホでは「ファイルから読み込む」でこのファイルを選んでください。`);
+}
+const okNum=(v,a,b)=>typeof v==='number'&&isFinite(v)&&v>=a&&v<=b;
+const okStr=(v,n)=>typeof v==='string'?v.slice(0,n):'';
+const okPhoto=v=>typeof v==='string'&&v.length<3e6&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
+function cleanSite(x){if(!x||!okNum(x.id,0,1e14)||!okNum(x.lat,20,46)||!okNum(x.lon,122,154))return null;return{id:x.id,name:okStr(x.name,60)||'現場',lat:x.lat,lon:x.lon}}
+function cleanRec(x){if(!x||!okNum(x.id,0,1e14)||!okNum(x.at,0,1e14)||!okNum(x.lat,20,46)||!okNum(x.lon,122,154))return null;const r={id:x.id,at:x.at,lat:x.lat,lon:x.lon,name:okStr(x.name,120),line:okStr(x.line,120)};if(okPhoto(x.photo))r.photo=x.photo;return r}
+function importText(t){
+ let j;try{j=JSON.parse(t)}catch(e){bkMsg('このファイルは読めませんでした。書き出したファイルを選んでください。');return}
+ if(!j||j.app!=='parking-check'||!Array.isArray(j.sites)||!Array.isArray(j.parked)){bkMsg('このアプリで書き出したファイルではないようです。');return}
+ const sites=LS('pc_sites',[]),parked=LS('pc_parked',[]),sid=new Set(sites.map(x=>x.id)),pid=new Set(parked.map(x=>x.id));
+ const ns=j.sites.map(cleanSite).filter(x=>x&&!sid.has(x.id)),np=j.parked.map(cleanRec).filter(x=>x&&!pid.has(x.id));
+ if(!ns.length&&!np.length){bkMsg('新しく足すものはありませんでした(同じものはもう入っています)。');return}
+ const S=sites.concat(ns).sort((a,b)=>b.id-a.id).slice(0,30),P=parked.concat(np).sort((a,b)=>b.at-a.at).slice(0,20);
+ LSset('pc_sites',S);let lost=0;
+ while(!LSset('pc_parked',P)){const i=P.map(r=>!!r.photo).lastIndexOf(true);if(i<0)break;delete P[i].photo;lost++}
+ const as=S.filter(x=>ns.includes(x)).length,ap=P.filter(x=>np.includes(x)).length;
+ bkMsg(`読み込みました。現場${as}件・記録${ap}件を足しました。`+(as<ns.length||ap<np.length?'上限(現場30件・記録20件)を超えた古いものは入れていません。':'')+(lost?`保存場所が足りず、古い写真${lost}枚は入れられませんでした。`:''));
+ $('sitesBox').open=true;refreshSites();if(ap){$('parkedBox').open=true}renderParked();
+}
+$('btnExp').addEventListener('click',exportData);
+$('btnImp').addEventListener('click',()=>{$('impFile').value='';$('impFile').click()});
+$('impFile').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;if(f.size>20e6){bkMsg('ファイルが大きすぎます。');return}const r=new FileReader();r.onload=()=>importText(String(r.result));r.onerror=()=>bkMsg('ファイルを開けませんでした。');r.readAsText(f)});
 $('baseSel').value=BASE;
 $('baseSel').addEventListener('change',e=>{const v=e.target.value;try{localStorage.setItem('pc_base2',v)}catch(x){}const q=new URLSearchParams(location.search);q.set('base',v);if(lastLL)q.set('ll',lastLL[0].toFixed(6)+','+lastLL[1].toFixed(6));location.search=q.toString()});
 function setLayer(photo){if(!MAP)return;MAP.photo(photo);$('lyMap').setAttribute('aria-pressed',!photo);$('lyPhoto').setAttribute('aria-pressed',photo)}
