@@ -378,10 +378,12 @@ function ring(t){try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300])
 function startTimer(min,label){TMR={end:Date.now()+min*60000,min,label};try{localStorage.setItem('pc_timer',JSON.stringify(TMR))}catch(e){}try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch(e){}tick()}
 function stopTimer(){TMR=null;try{localStorage.removeItem('pc_timer')}catch(e){}tick()}
 function tick(){const el=$('timerBar');if(!el)return;if(!TMR){el.hidden=true;return}el.hidden=false;const left=TMR.end-Date.now();
- if(left<=0){if(!TMR.done){TMR.done=1;ring(TMR.label+'の時間です')}el.innerHTML=`<b>${esc(TMR.label)}: 時間です</b><button class="b" data-tstop>止める</button>`;return}
+ if(left<=0){if(!TMR.done){TMR.done=1;ring(TMR.label+'の時間です')}setTB(el,TMR.label+': 時間です','');return}
  const warn=TMR.min>=15?5:1;if(!TMR.warned&&TMR.min>warn&&left<=warn*60000){TMR.warned=1;ring(`${TMR.label}: あと${warn}分`)}
  const h=Math.floor(left/3600000),m=Math.floor(left%3600000/60000),sec=Math.floor(left%60000/1000);
- el.innerHTML=`<b>${esc(TMR.label)}</b><span>あと${h?h+'時間':''}${m}分${String(sec).padStart(2,'0')}秒</span><button class="b" data-tstop>止める</button>`}
+ setTB(el,TMR.label,`あと${h?h+'時間':''}${m}分${String(sec).padStart(2,'0')}秒`)}
+/* 止めるボタンを毎秒作り直すとタップが抜けるので、文字だけ書き換える */
+function setTB(el,b,t){if(!el.querySelector('[data-tstop]')){el.innerHTML='<b></b><span></span><button class="b" data-tstop>止める</button>'}const B=el.querySelector('b'),S=el.querySelector('span');if(B.textContent!==b)B.textContent=b;if(S.textContent!==t)S.textContent=t;S.hidden=!t}
 setInterval(tick,1000);
 document.addEventListener('click',e=>{const b=e.target.closest('[data-timer]');if(b){startTimer(+b.dataset.timer,b.dataset.tl);return}if(e.target.closest('[data-tstop]'))stopTimer()});
 const fineBox=(a,b,veh)=>`<h3>ここで違反すると(${['大型車','普通車','二輪・原付'][veh]})</h3><div class="fine"><div><b>${a[veh+1]},000円</b><span>${a[0]}</span></div><div><b>${b[veh+1]},000円</b><span>${b[0]}</span></div></div>`;
