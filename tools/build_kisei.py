@@ -1,6 +1,6 @@
 """JARTIC 交通規制情報(拡張版標準フォーマット k_2.1)から、駐停車に関わる規制を
 0.01度ごとのタイルJSONに分けて書き出す。
-使い方: python tools/build_kisei.py data/k tokyo chiba
+使い方: python tools/build_kisei.py data/k tokyo kanagawa saitama chiba ibaraki tochigi gunma
 出典: 公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」を加工して作成
 """
 import csv, io, json, math, os, re, sys, time, urllib.request, zipfile
@@ -8,7 +8,8 @@ from collections import defaultdict, Counter
 
 PAGE = "https://www.jartic.or.jp/service/opendata/"
 BASE = "https://www.jartic.or.jp"
-BBOX = (35.50, 139.55, 35.83, 140.00)        # 南, 西, 北, 東(23区+市川市)
+BBOX = (34.85, 138.38, 37.16, 140.88)        # 南, 西, 北, 東(関東1都6県、島しょ部を除く)
+PREFS = ["tokyo", "kanagawa", "saitama", "chiba", "ibaraki", "tochigi", "gunma"]
 CODES = {65: "駐停車禁止", 115: "駐車禁止", 72: "時間制限駐車区間", 70: "駐車可", 71: "停車可"}
 # 列番号(説明書 k_2.1 の NO、1始まり)
 C_CODE, C_PLA, C_NAME, C_UPD, C_XY = 12, 13, 14, 20, 24
@@ -217,17 +218,31 @@ def main(out, prefs):
             json.dump(recs, f, ensure_ascii=False, separators=(",", ":"))
     if DATA_MONTHS:
         month = "・".join(sorted(DATA_MONTHS))
-    # 停められる区間(白枠・駐車可・停車可)だけをまとめた軽いファイル(近くの白枠の一覧と強調表示用)
-    park, seen = [], set()
+    # 停められる区間(白枠・駐車可・停車可)だけを0.1度ごとにまとめた軽いファイル(近くの白枠の一覧と強調表示用)
+    pdir = os.path.join(out, "p")
+    os.makedirs(pdir, exist_ok=True)
+    for name in os.listdir(pdir):
+        if name.endswith(".json"):
+            os.remove(os.path.join(pdir, name))
+    old = os.path.join(out, "park.json")
+    if os.path.exists(old):
+        os.remove(old)
+    ptiles, seen = defaultdict(list), {}
     for recs in tiles.values():
         for r in recs:
             if r["c"] in (72, 70, 71) and id(r) not in seen:
-                seen.add(id(r))
-                park.append({k: r[k] for k in ("c", "g", "o", "m", "n", "s", "k", "x") if k in r})
-    with open(os.path.join(out, "park.json"), "w", encoding="utf-8") as f:
-        json.dump(park, f, ensure_ascii=False, separators=(",", ":"))
-    print("停められる区間", len(park), "件")
-    meta = {"built": time.strftime("%Y-%m-%d"), "month": month, "tiles": sorted(tiles), "count": total,
+                seen[id(r)] = len(seen)
+                p = {k: r[k] for k in ("c", "g", "o", "m", "n", "s", "k", "x") if k in r}
+                p["i"] = seen[id(r)]
+                pts = [q for part in r["g"] for q in part]
+                keys = {f"{math.floor(la * 10)}_{math.floor(lo * 10)}" for la, lo in pts}
+                for key in keys:
+                    ptiles[key].append(p)
+    for key, recs in ptiles.items():
+        with open(os.path.join(pdir, key + ".json"), "w", encoding="utf-8") as f:
+            json.dump(recs, f, ensure_ascii=False, separators=(",", ":"))
+    print("停められる区間", len(seen), "件 / 0.1度タイル", len(ptiles))
+    meta = {"built": time.strftime("%Y-%m-%d"), "month": month, "tiles": sorted(tiles), "ptiles": sorted(ptiles), "count": total,
             "source": "公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」を加工して作成"}
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, separators=(",", ":"))
@@ -235,4 +250,4 @@ def main(out, prefs):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2:] or ["tokyo", "chiba"])
+    main(sys.argv[1], sys.argv[2:] or PREFS)

@@ -209,8 +209,8 @@ pre,.scroll{overflow-x:auto}
 <ul class="chk">
 <li>claude.aiの中では現在地・外部の地図・外部データの取得が止められるため、架空のサンプル街区で判定の動きを見せています。</li>
 <li>https のサーバーに置くと、現在地・ベクトル地図・OpenStreetMapのデータで動く作りです。スマホにファイルとして保存して開く方法では、地図とデータが読めませんでした。</li>
-<li>交差点・横断歩道・バス停・消火栓・踏切・車庫の出入口は、東京23区と市川市の分を月1回作ってページに内蔵しています。範囲外の場所は公開サーバーに問い合わせます。</li>
-<li>標識の規制(駐車禁止・駐停車禁止・白枠など)は、JARTICの交通規制情報(東京都・千葉県)から東京23区と市川市の分を月1回取り込んでいます。地図上の色の線は、赤が駐停車禁止、橙が駐車禁止、青が白枠、緑が駐車可・停車可の区間です。祝日は判定に入れていません。</li>
+<li>交差点・横断歩道・バス停・消火栓・踏切・車庫の出入口は、関東1都6県(島しょ部を除く)の分を月1回作ってページに内蔵しています。範囲外の場所は公開サーバーに問い合わせます。</li>
+<li>標識の規制(駐車禁止・駐停車禁止・白枠など)は、JARTICの交通規制情報から関東1都6県(島しょ部を除く)の分を月1回取り込んでいます。地図上の色の線は、赤が駐停車禁止、橙が駐車禁止、青が白枠、緑が駐車可・停車可の区間です。祝日も判定に入れています。</li>
 </ul>
 <h3>確認した資料</h3>
 <ul class="chk" id="refs"></ul>
@@ -239,7 +239,7 @@ $('rFine').innerHTML=FINES.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1]}</td
 const SRC=[
 ['標識の規制(駐車禁止・駐停車禁止・時間帯)','JARTIC 交通規制情報オープンデータ(CSV、毎月更新)。駐停車禁止・駐車禁止・駐車可・時間制限駐車区間などの種別あり','無料・商用可。出典と「加工して作成」の表示が必要','<span class="ok">取れる</span> 都道府県で整備に差。千葉県の駐禁がどこまで入っているかは実データで要確認'],
 ['白枠(パーキングメーター・チケット)','JARTICの「時間制限駐車区間」','同上','<span class="ok">取れる</span>'],
-['交差点・横断歩道・バス停・消火栓・踏切・車庫出入口','OpenStreetMap(Overpass API)','無料。ODbL、出典表示が必要。公開サーバーは使いすぎ不可','<span class="ok">取れる</span> 東京23区と市川市は月1回作るデータを内蔵(Geofabrikの抽出データから作成)。範囲外は公開サーバーに問い合わせる。位置は数mずれることがあり、抜けもある'],
+['交差点・横断歩道・バス停・消火栓・踏切・車庫出入口','OpenStreetMap(Overpass API)','無料。ODbL、出典表示が必要。公開サーバーは使いすぎ不可','<span class="ok">取れる</span> 関東1都6県は月1回作るデータを内蔵(Geofabrikの抽出データから作成)。範囲外は公開サーバーに問い合わせる。位置は数mずれることがあり、抜けもある'],
 ['背景の地図','OpenFreeMap(ベクトル地図、日本語表記)。出ない端末ではOpenStreetMapの標準地図。航空写真は地理院タイル','無料・登録不要。出典表示が必要','<span class="ok">取れる</span>'],
 ['Googleマップ本体','Maps JavaScript API','APIキーとクレジットカードでの請求先登録が必要。月1万回までは無料枠','使うなら颯さんの登録が必要'],
 ['いま目の前の標識','データでは追いつかない(工事・臨時規制など)','—','写真読み取りで補う'],
@@ -508,7 +508,7 @@ function osmFeats(js,lat,lon){
  }
  return feats;
 }
-/* 内蔵データ(東京23区・市川市): data/t/ に0.01度ごとのタイル。範囲外は外部サーバーに問い合わせる */
+/* 内蔵データ(関東1都6県): data/t/ に0.01度ごとのタイル。範囲外は外部サーバーに問い合わせる */
 const KIND={j:'junction',c:'crosswalk',b:'busstop',h:'hydrant',r:'rail',d:'driveway'};
 let tindex=null,tbuilt='',idxP=Promise.resolve();const tcache=new Map();
 async function loadIndex(){try{const r=await fetch('data/t/index.json',{cache:'no-cache'});if(!r.ok)return;const j=await r.json();tindex=new Set(j.tiles||[]);tbuilt=j.built||''}catch(e){}}
@@ -544,7 +544,24 @@ async function kiseiNear(lat,lon){
  return out;
 }
 let parkRecs=null,parkP=Promise.resolve(),HI=true,nearList=[];
-async function loadPark(){try{const r=await fetch('data/k/park.json');if(r.ok)parkRecs=await r.json()}catch(e){}}
+/* 停められる区間は0.1度ごとのファイル(data/k/p/)。見ている範囲と調べた地点の周りだけ読む */
+let pIndex=null;const pLoaded=new Map(),pIds=new Set();
+async function loadPark(){
+ if(kmeta&&kmeta.ptiles){pIndex=new Set(kmeta.ptiles);parkRecs=[];return}
+ try{const r=await fetch('data/k/park.json');if(r.ok)parkRecs=await r.json()}catch(e){}
+}
+function pKeys(s,w,n,e){const out=[];for(let a=Math.floor(s*10);a<=Math.floor(n*10);a++)for(let b=Math.floor(w*10);b<=Math.floor(e*10);b++)out.push(a+'_'+b);return out}
+async function ensurePark(keys){
+ if(!pIndex)return false;keys=keys.filter(k=>pIndex.has(k)&&!pLoaded.has(k));if(!keys.length)return false;
+ if(pLoaded.size+keys.length>40){pLoaded.clear();pIds.clear();parkRecs=[]}
+ await Promise.all(keys.map(k=>{const p=fetch('data/k/p/'+k+'.json').then(r=>r.ok?r.json():[]).catch(()=>[]).then(a=>{for(const r of a){if(r.i!=null&&pIds.has(r.i))continue;if(r.i!=null)pIds.add(r.i);parkRecs.push(r)}});pLoaded.set(k,p);return p}));
+ return true;
+}
+const parkAround=(lat,lon)=>ensurePark(pKeys(lat-0.012,lon-0.015,lat+0.012,lon+0.015));
+let parkTimer=0;
+async function parkView(){if(!MAP||!pIndex||MAP.zoom()<12)return;const b=MAP.bounds(),ks=pKeys(b.s,b.w,b.n,b.e);if(ks.length>12)return;if(await ensurePark(ks)&&MAP.park){MAP.park(parkRecs.filter(recApplies));setHi(HI)}}
+const queuePark=()=>{clearTimeout(parkTimer);parkTimer=setTimeout(parkView,300)};
+const onMove=()=>{queueFree();queuePark()};
 function nearestPark(lat,lon,max=1000){
  if(!parkRecs)return[];const P=toM(lat,lon),out=[];
  for(const r of parkRecs){if(!recApplies(r))continue;let best=Infinity,bp=null;
@@ -643,7 +660,7 @@ const vectorMap={
   m.addSource('free',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   m.addLayer({id:'free-case',type:'line',source:'free',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#b38a00','line-width':['interpolate',['linear'],['zoom'],15,5,18,12],'line-opacity':.55}},'park-glow');
   m.addLayer({id:'free-l',type:'line',source:'free',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#ffe45c','line-width':['interpolate',['linear'],['zoom'],15,3,18,8]}},'park-glow');
-  m.on('moveend',queueFree);
+  m.on('moveend',onMove);
   m.addLayer({id:'fpts-c',type:'circle',source:'fpts',paint:{'circle-radius':5,'circle-color':col,'circle-stroke-color':'#fff','circle-stroke-width':1.5}});
   m.addLayer({id:'fpts-t',type:'symbol',source:'fpts',layout:{'text-field':['get','name'],'text-font':[BASE==='gsi'?'NotoSansJP-Regular':'Noto Sans Regular'],'text-size':12,'text-offset':[0,1.2],'text-anchor':'top'},paint:{'text-color':'#141a22','text-halo-color':'#fff','text-halo-width':1.5}});
   m.on('click',e=>runLive(e.lngLat.lat,e.lngLat.lng));
@@ -675,7 +692,7 @@ const rasterMap={
   const m=L.map('live',{zoomControl:false}).setView([35.6812,139.7671],16);L.control.zoom({position:'topright'}).addTo(m);this.m=m;
   this.base=(BASE==='gsi'?L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png',{maxNativeZoom:18,maxZoom:20,attribution:'地理院タイル'}):L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxNativeZoom:19,maxZoom:20,attribution:'© OpenStreetMap contributors'})).addTo(m);
   this.ph=L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',{maxNativeZoom:18,maxZoom:20,attribution:'地理院タイル(写真)'});
-  this.cv=L.canvas({padding:.5});m.createPane('freePane').style.zIndex=390;this.fcv=L.canvas({padding:.5,pane:'freePane'});this.fg=L.layerGroup().addTo(m);this.pg=L.layerGroup();m.on('moveend',queueFree);this.rg=L.layerGroup().addTo(m);this.g=L.layerGroup().addTo(m);this.hiOn=true;
+  this.cv=L.canvas({padding:.5});m.createPane('freePane').style.zIndex=390;this.fcv=L.canvas({padding:.5,pane:'freePane'});this.fg=L.layerGroup().addTo(m);this.pg=L.layerGroup();m.on('moveend',onMove);this.rg=L.layerGroup().addTo(m);this.g=L.layerGroup().addTo(m);this.hiOn=true;
   m.on('click',e=>runLive(e.latlng.lat,e.latlng.lng));
   $('mapNote').innerHTML=BASE==='gsi'?'地図: <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>':'地図: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors / 写真: <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
  },
@@ -713,7 +730,7 @@ async function runLive(lat,lon){
   try{await idxP;feats=await localFeats(lat,lon)}catch(e){diag('内蔵データ: '+e.message)}
   if(!feats){feats=osmFeats(await overpass(lat,lon),lat,lon);src='外部サーバー'}
   if(lastLL[0]!==lat||lastLL[1]!==lon)return;
-  try{await kidxP;await parkP;lastRegs=await kiseiNear(lat,lon)}catch(e){lastRegs=[];diag('規制データ: '+e.message)}
+  try{await kidxP;await parkP;await parkAround(lat,lon);lastRegs=await kiseiNear(lat,lon)}catch(e){lastRegs=[];diag('規制データ: '+e.message)}
   if(lastLL[0]!==lat||lastLL[1]!==lon)return;
   let road=null;try{road=await roadAt(lat,lon)}catch(e){}
   const hn=holName(selDate());LCTX={road,hol:hn};
@@ -734,8 +751,8 @@ async function startLive(){
  }
  // 外部データに届くかの確認(結果は画面下に表示)
  idxP=loadIndex();
- parkP=loadPark().then(()=>{if(parkRecs&&MAP.park){MAP.park(parkRecs.filter(recApplies));setHi(HI)}});
  kidxP=loadKIndex().then(()=>{setTimeout(refreshSites,0);if(kindex)$('mapNote').insertAdjacentHTML('beforeend',' / 規制: 公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」'+esc(kmeta.month||'')+'を加工して作成')});
+ parkP=kidxP.then(loadPark).then(()=>{if(parkRecs&&MAP.park){MAP.park(parkRecs.filter(recApplies));setHi(HI)}queuePark()});
  const qll=(new URLSearchParams(location.search).get('ll')||'').split(',').map(Number);
  if(qll.length===2&&qll.every(isFinite)){MAP.go(qll[0],qll[1],+new URLSearchParams(location.search).get('z')||18);runLive(qll[0],qll[1])}else locate();
 }
