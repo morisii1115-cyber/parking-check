@@ -601,7 +601,9 @@ function vflags(v){const out=[];String(v||'').split('|').forEach((col,c)=>{const
 const vNames=v=>vflags(v).map(f=>f.n===1&&VCOL[f.c]&&VCOL[f.c][f.k]||'その他の車種').filter((x,i,a)=>a.indexOf(x)===i);
 const vApplies=(v,veh)=>{const fl=vflags(v);if(!fl.length)return true;const u=USERV[veh??+$('veh').value];return fl.some(f=>f.n===1&&u.some(([c,k])=>c===f.c&&k===f.k))};
 const recApplies=r=>{const o=r.o||[];return!o.length||o.some(s=>!s.v||vApplies(s.v))};
-const recActive=(r,now,dt)=>{const o=r.o||[];return(!o.length||o.some(s=>slotOn(s,now,dt)&&(!s.v||vApplies(s.v))))&&!(r.x||[]).some(s=>slotOn(s,now,dt)&&(!s.v||vApplies(s.v)))};
+/* 除外の欄が「曜日コード99」だけで時間も車種もないものは、中身のない除外(白枠の6割にある)。除外として扱わない */
+const realEx=s=>s.t||s.v||(s.w&&s.w!==99);
+const recActive=(r,now,dt)=>{const o=r.o||[];return(!o.length||o.some(s=>slotOn(s,now,dt)&&(!s.v||vApplies(s.v))))&&!(r.x||[]).filter(realEx).some(s=>slotOn(s,now,dt)&&(!s.v||vApplies(s.v)))};
 const tgtTxt=r=>{const n=[...new Set((r.o||[]).filter(s=>s.v).flatMap(s=>vNames(s.v)))].filter(x=>x!=='車両');return n.length?'(対象: '+n.join('・')+')':''};
 const hm=v=>String(Math.floor(v/100)).padStart(2,'0')+':'+String(v%100).padStart(2,'0');
 const WD={1:'土日',2:'土日休日',3:'日曜休日',4:'土曜',5:'日曜',6:'休日'};

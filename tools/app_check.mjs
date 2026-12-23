@@ -1,54 +1,52 @@
-// エミュレーターの中のアプリ(WebView)に Chrome の点検用の口でつないで、画面を操作しながら確かめる
-import { chromium } from 'playwright';
+// エミュレーターの中のアプリ(WebView)に Chrome の点検用の口(CDP)でつないで、画面を操作しながら確かめる。
+// WebView は Playwright の接続に対応しないので、CDP を直接使う。
 import { execSync } from 'node:child_process';
 const shot = n => { try { execSync(`adb exec-out screencap -p > appcheck/${n}.png`); } catch (e) { console.log('screencap', e.message); } };
 const log = (...a) => console.log('[点検]', ...a);
-const b = await chromium.connectOverCDP('http://127.0.0.1:9222');
-const page = b.contexts()[0].pages()[0];
-const errors = [];
-page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text().slice(0, 300)); });
-page.on('pageerror', e => errors.push('pageerror: ' + e.message));
-page.on('dialog', d => { log('ダイアログ:', d.message().slice(0, 80)); d.accept(); });
-const ev = f => page.evaluate(f).catch(e => 'ERR ' + e.message);
-log('URL', page.url());
-log('PCApp', await ev(() => !!window.PCApp), 'データの置き場所', await ev(() => window.PC_DATA_BASE));
-log('診断', await ev(() => document.getElementById('diag')?.textContent));
-log('同意画面', await ev(() => !!document.getElementById('consent')));
-await page.click('#cOk', { timeout: 15000 }).then(() => log('同意した')).catch(e => log('同意ボタンなし', e.message));
-await page.waitForTimeout(2000); shot('02_after_consent');
-log('判定欄', (await ev(() => document.getElementById('result').innerText)).slice(0, 300));
-// 住所で探す
-await page.fill('#q', '千代田区大手町1'); await page.click('#btnQ');
-await page.waitForSelector('#qres button', { timeout: 20000 }).then(() => log('住所検索OK')).catch(e => log('住所検索の結果なし', e.message));
-await page.click('#qres button').catch(() => {});
-await page.waitForTimeout(6000); shot('03_search');
-log('判定欄', (await ev(() => document.getElementById('result').innerText)).slice(0, 300));
-// 無料期間を始める
-const trial = await page.$('[data-pay="trial"]');
-if (trial) { await trial.click(); await page.waitForTimeout(8000); log('無料期間を始めた'); } else log('無料期間のボタンなし');
-await page.evaluate(() => document.getElementById('result').scrollIntoView()).catch(() => {});
-await page.waitForTimeout(1500); shot('04_trial_verdict');
-log('判定欄', (await ev(() => document.getElementById('result').innerText)).slice(0, 400));
-// タイマー(通知の予約)
-await page.click('[data-timer]').then(() => log('タイマー開始')).catch(e => log('タイマーのボタンなし', e.message));
-await page.waitForTimeout(3000); shot('05_timer');
-await page.click('[data-tstop]').catch(() => {});
-// 別の市区町村(中央区)へ: 未購入の画面と購入ボタン
-await page.fill('#q', '中央区銀座4'); await page.click('#btnQ');
-await page.waitForSelector('#qres button', { timeout: 20000 }).catch(() => {});
-await page.click('#qres button').catch(() => {});
-await page.waitForTimeout(6000);
-await page.evaluate(() => document.getElementById('result').scrollIntoView()).catch(() => {});
-await page.waitForTimeout(1000); shot('06_other_area');
-log('判定欄', (await ev(() => document.getElementById('result').innerText)).slice(0, 300));
-const buy = await page.$('[data-pay="buy"]');
-if (buy) { await buy.click(); await page.waitForTimeout(10000); shot('07_buy'); log('購入ボタン後', (await ev(() => document.getElementById('result').innerText)).slice(0, 200)); }
-// 現在地(エミュレーターの位置は大手町)
-await page.evaluate(() => scrollTo(0, 0)).catch(() => {});
-await page.click('#btnHere').then(() => log('現在地で調べる')).catch(() => {});
-await page.waitForTimeout(10000); shot('08_here');
-log('判定欄', (await ev(() => document.getElementById('result').innerText)).slice(0, 200));
-// 地図が描けているか
-log('地図の種類', await ev(() => document.getElementById('diag')?.textContent));
-log('エラーと警告', errors.length); for (const e of errors.slice(0, 40)) log('  ', e);
-await b.close().catch(() => {});
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const list = await (await fetch('http://127.0.0.1:9222/json')).json();
+const t = list.find(x => x.type === 'page'); log('ページ', t && t.url);
+const ws = new WebSocket(t.webSocketDebuggerUrl);
+await new Promise(r => ws.addEventListener('open', r));
+let id = 0; const wait = new Map(), errors = [];
+ws.addEventListener('message', e => {
+  const m = JSON.parse(e.data);
+  if (m.id && wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); return; }
+  if (m.method === 'Runtime.consoleAPICalled' && /error|warning/.test(m.params.type)) errors.push(m.params.type + ': ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' ').slice(0, 300));
+  if (m.method === 'Runtime.exceptionThrown') errors.push('例外: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).slice(0, 300));
+  if (m.method === 'Page.javascriptDialogOpening') { log('ダイアログ:', m.params.message.slice(0, 80)); send('Page.handleJavaScriptDialog', { accept: true }); }
+});
+const send = (method, params = {}) => new Promise(r => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async expr => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.exceptionDetails ? 'ERR ' + r.result.exceptionDetails.text : r.result?.result?.value; };
+const click = sel => ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)return false;e.click();return true})()`);
+const text = () => ev(`document.getElementById('result').innerText.slice(0,400)`);
+const waitFor = async (expr, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await ev(expr)) return true; await sleep(500); } return false; };
+await send('Runtime.enable'); await send('Page.enable');
+log('PCApp', await ev('!!window.PCApp'), 'データの置き場所', await ev('window.PC_DATA_BASE'));
+log('診断', await ev(`document.getElementById('diag').textContent`));
+log('同意画面', await ev(`!!document.getElementById('consent')`));
+log('同意', await click('#cOk')); await sleep(2000); shot('02_after_consent');
+log('判定欄', await text());
+const search = async q => {
+  await ev(`(()=>{const i=document.getElementById('q');i.value=${JSON.stringify(q)};document.getElementById('btnQ').click()})()`);
+  log('住所検索', q, await waitFor(`!!document.querySelector('#qres button')`));
+  await click('#qres button'); await sleep(7000);
+  await ev(`document.getElementById('result').scrollIntoView()`); await sleep(1000);
+};
+await search('千代田区大手町1'); shot('03_search'); log('判定欄', await text());
+log('無料期間ボタン', await click('[data-pay="trial"]')); await sleep(9000);
+await ev(`document.getElementById('result').scrollIntoView()`); await sleep(1000); shot('04_trial_verdict');
+log('判定欄', await text());
+log('タイマー', await click('[data-timer]')); await sleep(4000); shot('05_timer');
+log('タイマー表示', await ev(`document.getElementById('timerBar').innerText`));
+await click('[data-tstop]');
+await search('中央区銀座4'); shot('06_other_area'); log('判定欄', await text());
+log('購入ボタン', await click('[data-pay="buy"]')); await sleep(12000); shot('07_buy');
+log('購入後', await text());
+await ev('scrollTo(0,0)'); log('現在地', await click('#btnHere')); await sleep(12000); shot('08_here');
+log('判定欄', await text());
+log('書き出し', await click('#btnExp')); await sleep(5000); shot('09_export');
+log('書き出しの表示', await ev(`document.getElementById('bkMsg').textContent`));
+log('地図の種類', await ev(`document.getElementById('diag').textContent`));
+log('エラーと警告', errors.length); for (const e of errors.slice(0, 50)) log('  ', e);
+ws.close();

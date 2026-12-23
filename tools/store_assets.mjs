@@ -27,11 +27,12 @@ const report = [];
 async function open(p, extra = '') {
   const page = await ctx.newPage();
   page.on('dialog', d => d.dismiss());
-  await page.goto(`${base}?ll=${p.lat},${p.lon}&z=18&s=${now}${extra}`, { waitUntil: 'networkidle', timeout: 60000 }).catch(e => console.log('goto', e.message));
+  await page.goto(`${base}?ll=${p.lat},${p.lon}&z=17&s=${now}${extra}`, { waitUntil: 'networkidle', timeout: 60000 }).catch(e => console.log('goto', e.message));
   await page.addStyleTag({ content: CLEAN });
   await page.waitForTimeout(7000);
   await page.fill('#dt', '2026-12-23'); await page.dispatchEvent('#dt', 'change');
   await page.fill('#tm', '10:30'); await page.dispatchEvent('#tm', 'change');
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
   await page.waitForTimeout(2500);
   return page;
 }
@@ -42,7 +43,7 @@ for (const [i, p] of PTS.entries()) {
   const diag = await page.evaluate(() => document.getElementById('diag')?.textContent || '');
   report.push({ i, n: p.n, line, near, diag }); console.log(i, p.n, line, near, diag);
   // 地図: 地図の上端を画面の上から少し下に
-  await page.evaluate(() => { const r = document.getElementById('mapbox').getBoundingClientRect(); scrollBy(0, r.top - 150); });
+  await page.evaluate(() => { const r = document.getElementById('mapbox').getBoundingClientRect(); scrollBy(0, r.top - 70); });
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${OUT}raw/${i}_map.png` });
   // 判定
@@ -90,9 +91,9 @@ function frame(shot, title, sub, w, h, phoneW) {
   <div style="position:absolute;left:0;right:0;bottom:0;background:#0d1b33e6;color:#fff;font-size:${Math.round(w * .024)}px;padding:14px 20px;text-align:center">${NOTE}</div></div>`;
 }
 const R = OUT + 'raw/';
-const pick = (process.env.STORE_PICK || '0,1,0').split(',').map(Number);   // 地図・判定・白枠に使う地点の番号
+const pick = (process.env.STORE_PICK || '3,3,2').split(',').map(Number);   // 地図・判定・白枠に使う地点の番号
 const PLAY = [
-  [`${R}${pick[0]}_map.png`, '停める前に、ここの規制をすぐ確認', '地図をタップすると、標識の区間と<br>交差点・横断歩道からの距離で目安を表示'],
+  [`${R}${pick[0]}_map.png`, '停める前に、規制をすぐ確認', '地図をタップすると、標識の区間と<br>交差点・横断歩道からの距離で目安を表示'],
   [`${R}${pick[1]}_result.png`, '停車OK・駐車NGを1行で', '理由と注意も、いっしょに表示'],
   [`${R}${pick[2]}_near.png`, '近くの白枠・駐車できる区間', '時間帯と上限時間も一覧で確認'],
   [`${R}timer.png`, '積み下ろし5分のタイマー', '画面を閉じていても、通知でお知らせ'],

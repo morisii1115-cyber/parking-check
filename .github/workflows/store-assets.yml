@@ -5,7 +5,7 @@ on:
       pick:
         description: "地図・判定・白枠に使う地点の番号(カンマ区切り)"
         required: false
-        default: "0,1,0"
+        default: "3,3,2"
   push:
     branches: [main]
     paths:
@@ -26,9 +26,11 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk >/dev/null
           cd tools && npm init -y >/dev/null && npm i playwright@1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+      - name: 公開ページの更新を待つ
+        run: sleep 150
       - name: 撮って作る
         env:
-          STORE_PICK: ${{ inputs.pick || '0,1,0' }}
+          STORE_PICK: ${{ inputs.pick || '3,3,2' }}
         run: node tools/store_assets.mjs && ls -la shots/store
       - name: shots ブランチに置く
         run: |
