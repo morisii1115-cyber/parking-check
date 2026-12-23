@@ -81,10 +81,11 @@ async function render(html, w, h, path) {
   await page.screenshot({ path, omitBackground: false });
   await page.close();
 }
-const ICON = s => `<svg width="${s}" height="${s}" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="#fff"/><circle cx="20" cy="20" r="14.6" fill="none" stroke="#d7261e" stroke-width="4.4"/><path d="M9.7 9.7 30.3 30.3" stroke="#d7261e" stroke-width="4.4"/></svg>`;
+// 駐車禁止の標識の形(青地に赤い輪と斜線)。ring=true で外側に白い縁を付ける(青い背景の上で使うとき)
+const ICON = (s, ring) => `<svg width="${s}" height="${s}" viewBox="0 0 40 40">${ring ? '<circle cx="20" cy="20" r="19.6" fill="#fff"/>' : ''}<circle cx="20" cy="20" r="16.4" fill="#1f56b8" stroke="#d7261e" stroke-width="4.6"/><path d="M8.9 8.9 31.1 31.1" stroke="#d7261e" stroke-width="4.6"/></svg>`;
 function frame(shot, title, sub, w, h, phoneW) {
   return `<div style="width:${w}px;height:${h}px;background:linear-gradient(170deg,#1e50a2 0%,#163d7c 100%);color:#fff;display:flex;flex-direction:column;align-items:center;padding:${Math.round(h * .045)}px 60px 0">
-  <div style="font-weight:800;font-size:${Math.round(w * .066)}px;line-height:1.3;text-align:center;letter-spacing:.02em">${title}</div>
+  <div style="font-weight:800;font-size:${Math.round(w * (w === h ? .066 : h < 1500 ? .058 : .062))}px;line-height:1.3;text-align:center;letter-spacing:.02em;white-space:nowrap">${title}</div>
   ${sub ? `<div style="font-size:${Math.round(w * .034)}px;margin-top:14px;opacity:.92;text-align:center;line-height:1.5">${sub}</div>` : ''}
   <div style="margin-top:${Math.round(h * .03)}px;width:${phoneW}px;flex:1;border-radius:46px 46px 0 0;border:14px solid #0d1b33;border-bottom:0;overflow:hidden;background:#fff;box-shadow:0 20px 60px #0007">
    <img src="${shot}" style="width:100%;display:block"></div>
@@ -104,19 +105,19 @@ for (const [k, [f, t, s]] of PLAY.entries()) {
 }
 const PROMO = [
   [`${R}${pick[0]}_map.png`, 'ここ、停めていいんだっけ?', '地図をタップで、規制の目安がすぐ分かる'],
-  [`${R}${pick[1]}_result.png`, '交差点から5m、横断歩道から5m…', '覚えきれない距離のルールを、地図で確認'],
+  [`${R}${pick[1]}_result.png`, '交差点5m、横断歩道5m…', '覚えきれない距離のルールを、地図で確認'],
   [`${R}${pick[2]}_near.png`, '近くの白枠、どこにある?', '現場に着く前に、候補を見ておける'],
-  [`${R}timer.png`, '材料を下ろす5分、タイマーで', '画面を閉じていても通知でお知らせ'],
+  [`${R}timer.png`, '材料下ろしの5分をタイマーで', '画面を閉じていても通知でお知らせ'],
 ];
 for (const [k, [f, t, s]] of PROMO.entries()) {
   try { await render(frame(img(f), t, s, 1080, 1350, 700), 1080, 1350, `${OUT}promo_${k + 1}.png`); } catch (e) { console.log('promo', k, e.message); }
 }
 // アイコン 512x512(角丸は Google Play が付ける)
-await render(`<div style="width:512px;height:512px;background:#1e50a2;display:grid;place-items:center">${ICON(400)}</div>`, 512, 512, `${OUT}icon_512.png`);
+await render(`<div style="width:512px;height:512px;background:#fff;display:grid;place-items:center">${ICON(420)}</div>`, 512, 512, `${OUT}icon_512.png`);
 // フィーチャーグラフィック 1024x500
 await render(`<div style="width:1024px;height:500px;background:linear-gradient(120deg,#1e50a2,#163d7c);color:#fff;display:flex;align-items:center;padding:0 56px;gap:34px;position:relative;overflow:hidden">
- ${ICON(150)}
- <div style="flex:1"><div style="font-weight:800;font-size:64px;letter-spacing:.03em">駐車チェック地図</div>
+ ${ICON(150, true)}
+ <div style="flex:1"><div style="font-weight:800;font-size:58px;letter-spacing:.03em;white-space:nowrap">駐車チェック地図</div>
  <div style="font-size:30px;margin-top:14px;line-height:1.45">停める前に、ここの規制を確認</div>
  <div style="font-size:22px;margin-top:16px;opacity:.85">関東1都6県に対応 ・ 判定は目安です</div></div>
  <div style="width:250px;height:560px;margin-top:120px;border-radius:30px;border:10px solid #0d1b33;overflow:hidden;background:#fff;box-shadow:0 10px 40px #0008"><img src="${img(`${R}${pick[1]}_result.png`)}" style="width:100%"></div></div>`, 1024, 500, `${OUT}feature_1024x500.png`);
