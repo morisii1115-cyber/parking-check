@@ -1,0 +1,36 @@
+name: 掲載素材と宣伝画像を作る
+on:
+  workflow_dispatch:
+    inputs:
+      pick:
+        description: "地図・判定・白枠に使う地点の番号(カンマ区切り)"
+        required: false
+        default: "0,1,0"
+  push:
+    branches: [main]
+    paths:
+      - "tools/store_assets.mjs"
+      - ".github/workflows/store-assets.yml"
+permissions:
+  contents: write
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: ブラウザと日本語の字体を入れる
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk >/dev/null
+          cd tools && npm init -y >/dev/null && npm i playwright@1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+      - name: 撮って作る
+        env:
+          STORE_PICK: ${{ inputs.pick || '0,1,0' }}
+        run: node tools/store_assets.mjs && ls -la shots/store
+      - name: shots ブランチに置く
+        run: |
+          cd shots && git init -q -b shots && git add . && git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "掲載素材と宣伝画像" \
+          && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" shots
