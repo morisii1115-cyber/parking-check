@@ -5,6 +5,7 @@ on:
     paths:
       - "tools/build_data.py"
       - "tools/build_kisei.py"
+      - "tools/build_muni.py"
       - ".github/workflows/build-data.yml"
   schedule:
     - cron: "0 18 1 * *"   # 毎月2日 3:00(日本時間)に更新
@@ -18,7 +19,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 標識の規制データ(JARTIC)を取り込む
-        run: python tools/build_kisei.py data/k tokyo kanagawa saitama chiba ibaraki tochigi gunma
+        run: python tools/build_kisei.py data/k tokyo kanagawa saitama chiba ibaraki tochigi gumma
+      - name: 市区町村の一覧(買い切りの単位)を作る
+        run: python tools/build_muni.py data/muni.json
       - name: ツールを入れる
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q osmium-tool

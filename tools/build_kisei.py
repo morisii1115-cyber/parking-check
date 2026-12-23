@@ -1,6 +1,6 @@
 """JARTIC 交通規制情報(拡張版標準フォーマット k_2.1)から、駐停車に関わる規制を
 0.01度ごとのタイルJSONに分けて書き出す。
-使い方: python tools/build_kisei.py data/k tokyo kanagawa saitama chiba ibaraki tochigi gunma
+使い方: python tools/build_kisei.py data/k tokyo kanagawa saitama chiba ibaraki tochigi gumma
 出典: 公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」を加工して作成
 """
 import csv, io, json, math, os, re, sys, time, urllib.request, zipfile
@@ -9,9 +9,9 @@ from collections import defaultdict, Counter
 PAGE = "https://www.jartic.or.jp/service/opendata/"
 BASE = "https://www.jartic.or.jp"
 BBOX = (34.85, 138.38, 37.16, 140.88)        # 南, 西, 北, 東(関東1都6県、島しょ部を除く)
-ALIASES = {"gunma": ["gumma", "gunnma"], "tochigi": ["totigi"], "chiba": ["tiba"]}
+ALIASES = {"gumma": ["gunma"], "gunma": ["gumma"], "tochigi": ["totigi"], "chiba": ["tiba"]}
 MISSING = []
-PREFS = ["tokyo", "kanagawa", "saitama", "chiba", "ibaraki", "tochigi", "gunma"]
+PREFS = ["tokyo", "kanagawa", "saitama", "chiba", "ibaraki", "tochigi", "gumma"]   # 群馬は JARTIC では gumma
 CODES = {65: "駐停車禁止", 115: "駐車禁止", 72: "時間制限駐車区間", 70: "駐車可", 71: "停車可"}
 # 列番号(説明書 k_2.1 の NO、1始まり)
 C_CODE, C_PLA, C_NAME, C_UPD, C_XY = 12, 13, 14, 20, 24

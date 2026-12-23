@@ -47,6 +47,7 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--su
 .verdict p{margin:4px 0 0;font-size:14px}
 .concl{font-size:24px;line-height:1.3}
 .pills{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.pl{font:700 14px 'Noto Sans JP';padding:2px 10px;border-radius:99px;background:var(--card)}.pl.ok{color:#1f8a4c;border:2px solid #1f8a4c}.pl.ng{color:#d7261e;border:2px solid #d7261e}.pl.q{color:#9a6a00;border:2px solid #c89400}
+#consent{position:fixed;inset:0;z-index:3000;background:#0008;display:grid;place-items:center;padding:16px}#consent .cbox{background:#fff;border-radius:14px;max-width:520px;width:100%;max-height:90vh;overflow:auto;padding:16px 18px}#consent h2{margin:0 0 8px;font-size:19px}#consent ul{padding-left:20px;margin:0 0 10px}#consent li{margin:6px 0}#consent .b{width:100%;min-height:46px}
 .asof{margin:8px 0 10px;padding:8px 10px;border-radius:8px;background:#fff6d6;border:1px solid #e8c95a;color:#5a4300;font-size:14px;font-weight:600}
 ul.cau{margin:0 0 12px;padding-left:20px;font-size:15px}ul.cau li{margin:4px 0}
 .tmrs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.tmrs .b{min-height:40px;font-size:15px}
@@ -137,6 +138,7 @@ pre,.scroll{overflow-x:auto}
 <label class="f basesel">地図の見た目<select id="baseSel"><option value="gsi">地理院ベース(標準)</option><option value="std">OpenFreeMap(お店の名前つき)</option></select></label>
 <p class="note" id="mapNote">道路をタップすると、そこに車を置いて判定します。</p>
 <p class="note" id="diag"></p>
+<p class="note"><a href="terms.html" target="_blank" rel="noopener">利用規約</a> ・ <a href="privacy.html" target="_blank" rel="noopener">プライバシーポリシー</a></p>
 <p class="note" id="parkNote" hidden><b style="color:#1e50a2">青の太線</b>は白枠(時間制限駐車区間)、<b style="color:#1f8a4c">緑の太線</b>は標識で駐車・停車が認められた区間です。区間の中でも交差点や横断歩道の近くなど法律で禁止の場所があり、データにない規制もあるので、現地の標識と枠で確かめてください。</p>
 <div class="note" id="freeNote" hidden><p><b style="color:#9a7400;background:#fff3a8;padding:0 3px">黄色の線</b>は、標識データに駐車の規制がない区間です。交差点・横断歩道・バス停・踏切・消火栓・車庫の出入口の近く(法律の距離に地図の誤差を足した範囲)は除いています。<b>停めてよいという意味ではありません。</b><span id="freeMsg"></span></p>
 <ul><li>車の右側に3.5m以上の余地が要ります(45条2項)。狭い道は停められません。</li><li>路側帯のある道は、白線1本で幅0.75mを超えるときだけ中に入り、左に0.75m以上空けます(47条3項)。二重線や破線つきの路側帯には入れません。</li><li>同じ場所に昼12時間以上・夜8時間以上停めると、車庫法(保管場所法)の違反です。</li><li>データに載っていない標識もあります。坂の頂上付近・急な坂も駐停車禁止です。現地の標識で確かめてください。</li></ul></div>
@@ -226,6 +228,8 @@ const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 const selDate=()=>{const v=($('dt')&&$('dt').value)||'';const m=v.match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?new Date(+m[1],+m[2]-1,+m[3]):new Date()};
 const isToday=()=>ymd(selDate())===ymd(new Date());
 const fmtDate=d=>`${d.getMonth()+1}月${d.getDate()}日(${'日月火水木金土'[d.getDay()]})`;
+/* データの置き場所。Androidアプリでは別のサーバーを指す(アプリ側で window.PC_DATA_BASE を決める) */
+const DB=window.PC_DATA_BASE||'';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- 法令・反則金データ ---------- */
@@ -380,7 +384,7 @@ let TMR=null;try{TMR=JSON.parse(localStorage.getItem('pc_timer')||'null')}catch(
 function beep(){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;const a=new A(),o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.value=.2;o.start();o.stop(a.currentTime+.6)}
 function ring(t){try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300])}catch(e){}try{beep()}catch(e){}try{if(window.Notification&&Notification.permission==='granted')new Notification('駐車チェック地図',{body:t})}catch(e){}}
 function startTimer(min,label){TMR={end:Date.now()+min*60000,min,label};try{localStorage.setItem('pc_timer',JSON.stringify(TMR))}catch(e){}try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch(e){}tick()}
-function stopTimer(){TMR=null;try{localStorage.removeItem('pc_timer')}catch(e){}tick()}
+function stopTimer(){if(TMR&&TMR.done)setTimeout(()=>maybeReview('timer'),1500);TMR=null;try{localStorage.removeItem('pc_timer')}catch(e){}tick()}
 function tick(){const el=$('timerBar');if(!el)return;if(!TMR){el.hidden=true;return}el.hidden=false;const left=TMR.end-Date.now();
  if(left<=0){if(!TMR.done){TMR.done=1;ring(TMR.label+'の時間です')}setTB(el,TMR.label+': 時間です','');return}
  const warn=TMR.min>=15?5:1;if(!TMR.warned&&TMR.min>warn&&left<=warn*60000){TMR.warned=1;ring(`${TMR.label}: あと${warn}分`)}
@@ -513,8 +517,8 @@ function osmFeats(js,lat,lon){
 /* 内蔵データ(関東1都6県): data/t/ に0.01度ごとのタイル。範囲外は外部サーバーに問い合わせる */
 const KIND={j:'junction',c:'crosswalk',b:'busstop',h:'hydrant',r:'rail',d:'driveway'};
 let tindex=null,tbuilt='',idxP=Promise.resolve();const tcache=new Map();
-async function loadIndex(){try{const r=await fetch('data/t/index.json',{cache:'no-cache'});if(!r.ok)return;const j=await r.json();tindex=new Set(j.tiles||[]);tbuilt=j.built||''}catch(e){}}
-function loadTile(key){if(!tcache.has(key))tcache.set(key,fetch('data/t/'+key+'.json').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).catch(e=>{tcache.delete(key);throw e}));return tcache.get(key)}
+async function loadIndex(){try{const r=await fetch(DB+'data/t/index.json',{cache:'no-cache'});if(!r.ok)return;const j=await r.json();tindex=new Set(j.tiles||[]);tbuilt=j.built||''}catch(e){}}
+function loadTile(key){if(!tcache.has(key))tcache.set(key,fetch(DB+'data/t/'+key+'.json').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).catch(e=>{tcache.delete(key);throw e}));return tcache.get(key)}
 async function localFeats(lat,lon){
  if(!tindex)return null;
  const keys=new Set();for(const dy of[-0.0007,0,0.0007])for(const dx of[-0.0009,0,0.0009])keys.add(Math.floor((lat+dy)*100)+'_'+Math.floor((lon+dx)*100));
@@ -527,8 +531,8 @@ async function localFeats(lat,lon){
 let kindex=null,kmeta={},kidxP=Promise.resolve(),lastRegs=[];const kcache=new Map();
 const RNAME={65:'駐停車禁止',115:'駐車禁止',72:'時間制限駐車区間(白枠)',70:'駐車可',71:'停車可'};
 const RCOL={65:'#d7261e',115:'#e06a00',72:'#1e50a2',70:'#1f8a4c',71:'#1f8a4c'};
-async function loadKIndex(){try{const r=await fetch('data/k/index.json',{cache:'no-cache'});if(!r.ok)return;kmeta=await r.json();kindex=new Set(kmeta.tiles||[])}catch(e){}}
-function loadKTile(key){if(!kcache.has(key))kcache.set(key,fetch('data/k/'+key+'.json').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).catch(e=>{kcache.delete(key);throw e}));return kcache.get(key)}
+async function loadKIndex(){try{const r=await fetch(DB+'data/k/index.json',{cache:'no-cache'});if(!r.ok)return;kmeta=await r.json();kindex=new Set(kmeta.tiles||[])}catch(e){}}
+function loadKTile(key){if(!kcache.has(key))kcache.set(key,fetch(DB+'data/k/'+key+'.json').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).catch(e=>{kcache.delete(key);throw e}));return kcache.get(key)}
 const inPoly=(pts)=>{let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if((a.y>0)!==(b.y>0)&&0<(b.x-a.x)*(0-a.y)/(b.y-a.y)+a.x)c=!c}return c};
 async function kiseiNear(lat,lon){
  if(!kindex)return[];
@@ -553,18 +557,18 @@ let parkRecs=null,parkP=Promise.resolve(),HI=true,nearList=[];
 let pIndex=null;const pLoaded=new Map(),pIds=new Set();
 async function loadPark(){
  if(kmeta&&kmeta.ptiles){pIndex=new Set(kmeta.ptiles);parkRecs=[];return}
- try{const r=await fetch('data/k/park.json');if(r.ok)parkRecs=await r.json()}catch(e){}
+ try{const r=await fetch(DB+'data/k/park.json');if(r.ok)parkRecs=await r.json()}catch(e){}
 }
 function pKeys(s,w,n,e){const out=[];for(let a=Math.floor(s*10);a<=Math.floor(n*10);a++)for(let b=Math.floor(w*10);b<=Math.floor(e*10);b++)out.push(a+'_'+b);return out}
 async function ensurePark(keys){
  if(!pIndex)return false;keys=keys.filter(k=>pIndex.has(k)&&!pLoaded.has(k));if(!keys.length)return false;
  if(pLoaded.size+keys.length>40){pLoaded.clear();pIds.clear();parkRecs=[]}
- await Promise.all(keys.map(k=>{const p=fetch('data/k/p/'+k+'.json').then(r=>r.ok?r.json():[]).catch(()=>[]).then(a=>{for(const r of a){if(r.i!=null&&pIds.has(r.i))continue;if(r.i!=null)pIds.add(r.i);parkRecs.push(r)}});pLoaded.set(k,p);return p}));
+ await Promise.all(keys.map(k=>{const p=fetch(DB+'data/k/p/'+k+'.json').then(r=>r.ok?r.json():[]).catch(()=>[]).then(a=>{for(const r of a){if(r.i!=null&&pIds.has(r.i))continue;if(r.i!=null)pIds.add(r.i);parkRecs.push(r)}});pLoaded.set(k,p);return p}));
  return true;
 }
 const parkAround=(lat,lon)=>ensurePark(pKeys(lat-0.012,lon-0.015,lat+0.012,lon+0.015));
-let parkTimer=0;
-async function parkView(){if(!MAP||!pIndex||MAP.zoom()<12)return;const b=MAP.bounds(),ks=pKeys(b.s,b.w,b.n,b.e);if(ks.length>12)return;if(await ensurePark(ks)&&MAP.park){MAP.park(parkRecs.filter(recApplies));setHi(HI)}}
+let parkTimer=0,parkHidden=false;
+async function parkView(){if(!MAP||!pIndex||MAP.zoom()<12)return;if(PAYWALL&&!(await viewOk())){if(MAP.park)MAP.park([]);parkHidden=true;return}if(parkHidden&&MAP.park){parkHidden=false;MAP.park(parkRecs.filter(recApplies));setHi(HI)}const b=MAP.bounds(),ks=pKeys(b.s,b.w,b.n,b.e);if(ks.length>12)return;if(await ensurePark(ks)&&MAP.park){MAP.park(parkRecs.filter(recApplies));setHi(HI)}}
 const queuePark=()=>{clearTimeout(parkTimer);parkTimer=setTimeout(parkView,300)};
 const onMove=()=>{queueFree();queuePark()};
 function nearestPark(lat,lon,max=1000){
@@ -725,10 +729,12 @@ function judgeLive(){
  if(!kindex)$('result').insertAdjacentHTML('beforeend','<p class="note">標識の規制データを読み込めなかったため、標識の区間は判定に入っていません。</p>');
  else if(!lastRegs.some(x=>x.hit))$('result').insertAdjacentHTML('beforeend','<p class="note">この地点に標識の規制区間のデータはありません(データにない規制もあります)。</p>');
  const det=$('result').querySelector('details');(det||$('result').lastChild).insertAdjacentHTML(det?'beforebegin':'afterend',parkHtml());
+ if(PAYWALL&&LASTG&&LASTG.trial)$('result').insertAdjacentHTML('beforeend',`<p class="note">無料期間: ${esc(LASTG.m.name)}・あと${daysLeft(LASTG.trial)}日</p>`);
 }
 async function runLive(lat,lon){
  placeName='';lastLL=[lat,lon];lastFeats=null;MAP.marker(lat,lon);
  $('result').innerHTML='<p class="note">周辺のデータを調べています…</p>';
+ if(PAYWALL){const g=await gate(lat,lon);if(lastLL[0]!==lat||lastLL[1]!==lon)return;LASTG=g;if(!g.ok){MAP.zones([]);MAP.regs([]);lockedView(g,lat,lon);return}}
  const t0=performance.now();
  try{
   let feats=null,src='内蔵データ'+(tbuilt?'('+tbuilt+'時点)':'');
@@ -746,6 +752,7 @@ async function runLive(lat,lon){
 function loadScript(src){return new Promise((ok,ng)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ng(new Error('読込失敗 '+src.split('/')[2]));document.head.appendChild(s)})}
 function loadCss(href){const l=document.createElement('link');l.rel='stylesheet';l.href=href;document.head.appendChild(l)}
 async function startLive(){
+ useDay();if(APP){syncOwned();const pt=document.querySelector('[data-t="photo"]');if(pt)pt.hidden=true}
  live=true;$('demo').style.display='none';$('live').style.display='block';$('layerBar').hidden=false;
  $('modeMsg').textContent='現在地か、地図をタップした地点を判定します。色の円は、赤が駐停車禁止、橙が駐車禁止の範囲の目安です。';
  try{await vectorMap.start();MAP=vectorMap;diag('地図: ベクトル')}
@@ -756,7 +763,7 @@ async function startLive(){
  }
  // 外部データに届くかの確認(結果は画面下に表示)
  idxP=loadIndex();
- kidxP=loadKIndex().then(()=>{setTimeout(refreshSites,0);if(kindex)$('mapNote').insertAdjacentHTML('beforeend',' / 規制: 公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」'+esc(kmeta.month||'')+'を加工して作成')});
+ kidxP=loadKIndex().then(()=>{setTimeout(consent,0);setTimeout(refreshSites,0);if(kindex)$('mapNote').insertAdjacentHTML('beforeend',' / 規制: 公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」'+esc(kmeta.month||'')+'を加工して作成')});
  parkP=kidxP.then(loadPark).then(()=>{if(parkRecs&&MAP.park){MAP.park(parkRecs.filter(recApplies));setHi(HI)}queuePark()});
  const qll=(new URLSearchParams(location.search).get('ll')||'').split(',').map(Number);
  if(qll.length===2&&qll.every(isFinite)){MAP.go(qll[0],qll[1],+new URLSearchParams(location.search).get('z')||18);runLive(qll[0],qll[1])}else locate();
@@ -767,8 +774,8 @@ $('lyPark').addEventListener('click',()=>setHi(!HI));
 
 /* 標識なしの区間: 道路(data/w)から、規制(data/k)と法定距離の範囲(data/t)を除いた部分 */
 let windex=null,widxP=null,FREE=false,freeTimer=0,freeSeq=0;const wcache=new Map();
-async function loadWIndex(){try{const r=await fetch('data/w/index.json',{cache:'no-cache'});if(!r.ok)return;windex=new Set((await r.json()).tiles||[])}catch(e){}}
-function loadWTile(key){if(!wcache.has(key))wcache.set(key,fetch('data/w/'+key+'.json').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).catch(e=>{wcache.delete(key);throw e}));return wcache.get(key)}
+async function loadWIndex(){try{const r=await fetch(DB+'data/w/index.json',{cache:'no-cache'});if(!r.ok)return;windex=new Set((await r.json()).tiles||[])}catch(e){}}
+function loadWTile(key){if(!wcache.has(key))wcache.set(key,fetch(DB+'data/w/'+key+'.json').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).catch(e=>{wcache.delete(key);throw e}));return wcache.get(key)}
 const FREE_R={j:11,c:8,b:13,r:13,h:8,d:6}; // 法定の距離 + 地図の誤差(交差点は中心点からなので+6m)
 // 道幅: 幅が分かり5.5m未満なら、普通車(幅約1.7m)を左に寄せても右側3.5mが残らない見込み(45条2項)
 const narrowRoad=m=>m[1]>0&&m[1]<needW()*10;
@@ -800,6 +807,7 @@ async function freeSections(s,w,n,e){
  return{zoom:false,lines};
 }
 async function drawFree(){
+ if(PAYWALL&&!(await viewOk())){MAP.free([]);$('freeMsg').textContent=' この市区町村はまだ使えません。';return}
  if(!MAP||!MAP.free)return;const seq=++freeSeq;
  if(!FREE){MAP.free([]);return}
  if(!widxP)widxP=loadWIndex();await widxP;await idxP;await kidxP;
@@ -829,11 +837,100 @@ $('btnQ').addEventListener('click',addrSearch);
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addrSearch()}});
 $('qres').addEventListener('click',e=>{const b=e.target.closest('[data-qi]');if(!b)return;const f=qList[+b.dataset.qi];const[lon,lat]=f.geometry.coordinates;placeName=f.properties&&f.properties.title||'';$('qres').innerHTML='';MAP.go(lat,lon);runLive(lat,lon).then(()=>{placeName=f.properties&&f.properties.title||''})});
 
+/* ---------- 利用規約の同意・無料期間・市区町村ごとの購入 ---------- */
+/* Androidアプリでは window.PCApp(購入とレビュー)が入る。Webでは ?paywall=mock で動きを試せる */
+const QS=new URLSearchParams(location.search),MOCK=QS.get('paywall')==='mock';
+const APP=window.PCApp||(MOCK?{
+ owned:async()=>LS('pc_mock_owned',[]),
+ buy:async id=>{if(!confirm('(試験)'+id+' を買ったことにしますか?'))return false;LSset('pc_mock_owned',[...new Set([...LS('pc_mock_owned',[]),id])]);return true},
+ restore:async()=>LS('pc_mock_owned',[]),
+ review:async()=>{alert('(試験)ここでGoogle Playの評価画面が出ます')}
+}:null);
+const PAYWALL=!!APP||QS.has('paywall');
+const TERMS_VER='2026-12-23',TRIAL_DAYS=7,PRICE='300円',AREA_PREFS=['08','09','10','11','12','13','14'];
+let MUNI={},LASTG=null;const MUNIC=new Map();
+const muniP=PAYWALL?fetch(DB+'data/muni.json').then(r=>r.ok?r.json():{}).then(j=>{MUNI=j||{}}).catch(()=>{}):Promise.resolve();
+const muniName=c=>MUNI[c]||'この市区町村';
+/* 地点の市区町村コード(国土地理院の逆ジオコーダー)。調べられないときは undefined */
+function muniAt(lat,lon){
+ const k=lat.toFixed(4)+','+lon.toFixed(4);if(MUNIC.has(k))return MUNIC.get(k);
+ const p=fetch(`https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress?lat=${lat}&lon=${lon}`).then(r=>r.json())
+  .then(async j=>{await muniP;const c=j&&j.results&&j.results.muniCd;if(!c)return null;const code=String(parseInt(c,10)).padStart(5,'0');return{code,name:muniName(code)}})
+  .catch(()=>{MUNIC.delete(k);return undefined});
+ MUNIC.set(k,p);return p;
+}
+const pid=code=>'area_'+code;
+const ownedCodes=()=>LS('pc_owned',[]);
+const owned=code=>ownedCodes().includes(code);
+const trial=()=>LS('pc_trial',null);
+const daysLeft=t=>Math.max(0,Math.ceil((t.start+TRIAL_DAYS*864e5-Date.now())/864e5));
+const trialOn=t=>t&&Date.now()<t.start+TRIAL_DAYS*864e5;
+async function syncOwned(list){
+ try{list=list||await APP.owned();LSset('pc_owned',[...new Set(list.filter(x=>/^area_\d{5}$/.test(x)).map(x=>x.slice(5)))])}catch(e){}
+}
+async function gate(lat,lon){
+ const m=await muniAt(lat,lon);
+ if(m===undefined)return{ok:true,offline:true};           // 通信できないときは止めない
+ if(!m||!AREA_PREFS.includes(m.code.slice(0,2)))return{ok:false,reason:'out',m};
+ if(owned(m.code))return{ok:true,m,owned:true};
+ const t=trial();
+ if(!t)return{ok:false,reason:'notrial',m};
+ if(t.code===m.code&&trialOn(t))return{ok:true,m,trial:t};
+ return{ok:false,reason:t.code===m.code?'expired':'other',m,t};
+}
+const areaOk=async(lat,lon)=>(await gate(lat,lon)).ok;
+async function viewOk(){if(!MAP)return true;const b=MAP.bounds();return areaOk((b.s+b.n)/2,(b.w+b.e)/2)}
+function lockedView(g,lat,lon){
+ const nm=g.m?esc(g.m.name):'';let h;
+ const buy=g.m?`<button class="b p" data-pay="buy" data-code="${g.m.code}">${nm}を${PRICE}で使えるようにする</button>`:'';
+ const note=APP?'':'<p class="note">購入はAndroidアプリから行えます。</p>';
+ if(g.reason==='out')h=`<h2 class="concl">対応エリアの外です</h2><p>このアプリで判定できるのは、関東1都6県(島しょ部を除く)です。</p>`;
+ else if(g.reason==='notrial')h=`<h2 class="concl">${nm}で${TRIAL_DAYS}日間の無料期間を始めますか?</h2><p>無料期間中は、${nm}の中で全部の機能を使えます。無料期間で使える市区町村は1つだけで、あとから変えられません。</p><div class="acts"><button class="b p" data-pay="trial" data-code="${g.m.code}">${nm}で無料期間を始める</button>${buy.replace(' p"','"')}</div>`;
+ else if(g.reason==='expired')h=`<h2 class="concl">${nm}の無料期間は終わりました</h2><p>続けて使うときは、${nm}を${PRICE}(買い切り)で使えるようにできます。</p><div class="acts">${buy}</div>`;
+ else h=`<h2 class="concl">${nm}はまだ使えません</h2><p>${g.t&&trialOn(g.t)?`無料期間で使えるのは${esc(g.t.name)}だけです(あと${daysLeft(g.t)}日)。`:''}${nm}は${PRICE}(買い切り)で使えるようにできます。</p><div class="acts">${buy}</div>`;
+ $('result').innerHTML=h+note+(APP?'<p><button class="b" data-pay="restore">購入を復元する</button></p>':'')+'<p class="note">買った市区町村は、規制データの毎月の更新もそのまま使えます。</p>';
+ $('result').dataset.ll=lat+','+lon;
+}
+$('result').addEventListener('click',async e=>{
+ const b=e.target.closest('[data-pay]');if(!b)return;const ll=($('result').dataset.ll||'').split(',').map(Number);
+ const again=()=>{if(ll.length===2&&ll.every(isFinite)){queuePark();queueFree();runLive(ll[0],ll[1])}};
+ if(b.dataset.pay==='trial'){const code=b.dataset.code;if(trial())return;if(!confirm(`${muniName(code)}で${TRIAL_DAYS}日間の無料期間を始めます。無料期間で使える市区町村はあとから変えられません。よろしいですか?`))return;LSset('pc_trial',{code,name:muniName(code),start:Date.now()});again();return}
+ if(!APP)return;
+ b.disabled=true;
+ try{
+  if(b.dataset.pay==='buy'){if(await APP.buy(pid(b.dataset.code))){await syncOwned();again()}}
+  else{await syncOwned(await APP.restore());again()}
+ }catch(err){alert('購入できませんでした。時間をおいてもう一度試してください。')}
+ b.disabled=false;
+});
+/* うまく使えたあと(タイマーを最後まで使った・現場を保存した)に、Google Playの評価画面を出す。
+   使った日が3日以上、前に出してから60日以上のときだけ。お礼や特典と引き換えにはしない(Google Playの規約) */
+function useDay(){const d=ymd(new Date()),a=LS('pc_days',[]);if(!a.includes(d)){a.push(d);LSset('pc_days',a.slice(-30))}}
+function maybeReview(why){
+ if(!APP||!APP.review)return;if(LS('pc_days',[]).length<3)return;
+ const last=LS('pc_rv',0);if(Date.now()-last<60*864e5)return;
+ LSset('pc_rv',Date.now());APP.review().catch(()=>{});
+}
+/* 初めて使うときに、利用規約とプライバシーポリシーへの同意をもらう */
+function consent(){
+ if(LS('pc_terms','')===TERMS_VER)return;
+ const d=document.createElement('div');d.id='consent';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.setAttribute('aria-labelledby','cTitle');
+ d.innerHTML=`<div class="cbox"><h2 id="cTitle">使う前に確かめてください</h2><ul>
+<li>判定は、公開されている規制データ${esc((kmeta&&kmeta.month)||'')}と地図データをもとにした<b>目安</b>です。</li>
+<li><b>現地の標識・標示が優先です。</b>データにない規制や、そのあと変わった規制があります。必ず現地で標識を確認してください。</li>
+<li>駐車の判断は、ご自身でしてください。反則金などの損害について、運営者の責任は利用規約に書いた範囲に限ります。</li>
+<li>よく行く現場・停めた記録・写真は、この端末の中だけに保存します。</li></ul>
+<p><a href="terms.html" target="_blank" rel="noopener">利用規約</a> ・ <a href="privacy.html" target="_blank" rel="noopener">プライバシーポリシー</a></p>
+<button class="b p" id="cOk">同意して使う</button></div>`;
+ document.body.appendChild(d);$('cOk').focus();
+ $('cOk').addEventListener('click',()=>{LSset('pc_terms',TERMS_VER);d.remove()});
+}
 /* ---------- よく行く現場・停めた記録(この端末の中だけに保存) ---------- */
 const LS=(k,d)=>{try{return JSON.parse(localStorage.getItem(k)||'null')??d}catch(e){return d}};
 const LSset=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
 const tstr=t=>{const d=new Date(t);return`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`};
 async function verdictAt(lat,lon){
+ if(PAYWALL&&!(await areaOk(lat,lon)))return{line:'まだ使えない市区町村です',stop:'-',park:'-',pc:()=>'q'};
  await idxP;await kidxP;await parkP;const feats=await localFeats(lat,lon);if(!feats)return null;
  const regs=await kiseiNear(lat,lon);let road=null;try{road=await roadAt(lat,lon)}catch(e){}
  const res=judge({x1:0,y1:0,x2:0,y2:0},feats.concat(regFeats(regs)),{time:$('tm').value,est:true});
@@ -852,6 +949,7 @@ function saveSite(){
  if(!lastLL)return;const name=prompt('現場の名前',placeName||'現場');if(name===null)return;
  const list=LS('pc_sites',[]);list.unshift({id:Date.now(),name:name.trim()||'現場',lat:+lastLL[0].toFixed(6),lon:+lastLL[1].toFixed(6)});
  LSset('pc_sites',list.slice(0,30));$('sitesBox').open=true;refreshSites();
+ setTimeout(()=>maybeReview('site'),1500);
 }
 function renderParked(){
  const box=$('parked'),list=LS('pc_parked',[]);
