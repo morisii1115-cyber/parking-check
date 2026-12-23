@@ -533,15 +533,18 @@ const inPoly=(pts)=>{let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){
 async function kiseiNear(lat,lon){
  if(!kindex)return[];
  const keys=new Set();for(const dy of[-0.0015,0,0.0015])for(const dx of[-0.0018,0,0.0018])keys.add(Math.floor((lat+dy)*100)+'_'+Math.floor((lon+dx)*100));
- const have=[...keys].filter(k=>kindex.has(k)),P=toM(lat,lon),seen=new Set(),out=[];
+ const have=[...keys].filter(k=>kindex.has(k)),P=toM(lat,lon),byId=new Map(),out=[];
+ // 長い規制はタイルごとに切ってあるので、同じ番号の部分を1つにまとめてから測る
  for(const t of await Promise.all(have.map(loadKTile)))for(const r of t){
-  const id=r.c+JSON.stringify(r.g[0].slice(0,2))+(r.n||'');if(seen.has(id))continue;seen.add(id);
+  const id=r.i!=null?'i'+r.i:r.c+JSON.stringify(r.g[0].slice(0,2))+(r.n||'');const o=byId.get(id);
+  if(!o)byId.set(id,r);else if(r.i!=null&&r.f!==3)byId.set(id,{...o,g:o.g.concat(r.g)});
+ }
+ for(const r of byId.values()){
   let d=Infinity,near=Infinity;
   for(const part of r.g){const m=part.map(q=>P(q[0],q[1]));
-   if(r.f===3&&m.length>2&&inPoly(m))d=0;
+   if(r.f===3&&m.length>2&&inPoly(m)){d=0;near=0}
    for(let i=0;i<m.length;i++){const e=segD(m[i],m[Math.min(i+1,m.length-1)]);if(r.f!==3)d=Math.min(d,e);near=Math.min(near,e)}}
-  if(near<=150)out.push({r,d,draw:true});
-  if(d<=10)out[out.length-1].hit=true;
+  if(near<=150)out.push({r,d,draw:true,hit:d<=10});
  }
  return out;
 }

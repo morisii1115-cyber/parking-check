@@ -110,6 +110,47 @@ def tiles_of(pts):
     return keys
 
 
+CLIP_PAD = 0.002   # タイルの外側どこまで線を残すか(度)。画面は地点の周り約150mを読むので、それより広く取る
+
+
+def clip_rec(rec, key):
+    """線の規制は、タイル(+余白)にかかる部分だけを残す。長い道路の規制を丸ごと何百枚にも複写しないため。
+    面の規制はそのまま(数が少ない)。どの部分もかからなければ None。"""
+    a, b = (int(v) for v in key.split("_"))
+    s, n = a / 100 - CLIP_PAD, (a + 1) / 100 + CLIP_PAD
+    w, e = b / 100 - CLIP_PAD, (b + 1) / 100 + CLIP_PAD
+
+    def hit(p, q):
+        return not (max(p[0], q[0]) < s or min(p[0], q[0]) > n or max(p[1], q[1]) < w or min(p[1], q[1]) > e)
+
+    if rec["f"] == 3:
+        pts = [q for part in rec["g"] for q in part]
+        las = [p[0] for p in pts]; los = [p[1] for p in pts]
+        return rec if hit((min(las), min(los)), (max(las), max(los))) else None
+    parts = []
+    for part in rec["g"]:
+        if len(part) == 1:
+            if s <= part[0][0] <= n and w <= part[0][1] <= e:
+                parts.append(part)
+            continue
+        run = []
+        for i in range(len(part) - 1):
+            if hit(part[i], part[i + 1]):
+                if not run:
+                    run = [part[i]]
+                run.append(part[i + 1])
+            elif run:
+                parts.append(run)
+                run = []
+        if run:
+            parts.append(run)
+    if not parts:
+        return None
+    out = dict(rec)
+    out["g"] = parts
+    return out
+
+
 def slots(row, starts):
     out = []
     for c in starts:
@@ -218,6 +259,7 @@ def main(out, prefs):
             MISSING.append(p)
             continue
         for rec in records(read_zip(blob)):
+            rec["i"] = total                    # 同じ規制が隣のタイルにも入るので、画面側で重ねないための番号
             total += 1
             pts = [q for part in rec["g"] for q in part]
             for key in tiles_of(pts):
@@ -226,9 +268,14 @@ def main(out, prefs):
     for name in os.listdir(out):
         if name.endswith(".json"):
             os.remove(os.path.join(out, name))
+    written = {}
     for key, recs in tiles.items():
+        part = [c for c in (clip_rec(r, key) for r in recs) if c]
+        if not part:
+            continue
+        written[key] = 1
         with open(os.path.join(out, key + ".json"), "w", encoding="utf-8") as f:
-            json.dump(recs, f, ensure_ascii=False, separators=(",", ":"))
+            json.dump(part, f, ensure_ascii=False, separators=(",", ":"))
     if DATA_MONTHS:
         month = "・".join(sorted(DATA_MONTHS))
     # 停められる区間(白枠・駐車可・停車可)だけを0.1度ごとにまとめた軽いファイル(近くの白枠の一覧と強調表示用)
@@ -255,11 +302,11 @@ def main(out, prefs):
         with open(os.path.join(pdir, key + ".json"), "w", encoding="utf-8") as f:
             json.dump(recs, f, ensure_ascii=False, separators=(",", ":"))
     print("停められる区間", len(seen), "件 / 0.1度タイル", len(ptiles))
-    meta = {"built": time.strftime("%Y-%m-%d"), "month": month, "tiles": sorted(tiles), "ptiles": sorted(ptiles), "count": total,
+    meta = {"built": time.strftime("%Y-%m-%d"), "month": month, "tiles": sorted(written), "ptiles": sorted(ptiles), "count": total,
             "source": "公益財団法人日本道路交通情報センター(JARTIC)「交通規制情報」を加工して作成"}
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, separators=(",", ":"))
-    print("規制", total, "件 / タイル", len(tiles), "/", month)
+    print("規制", total, "件 / タイル", len(written), "/", month)
     if MISSING:
         print("::warning::取れなかった県:", ", ".join(MISSING))
     if len(MISSING) == len(prefs):
