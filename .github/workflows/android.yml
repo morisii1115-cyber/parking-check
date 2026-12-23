@@ -1,6 +1,9 @@
 name: Androidアプリを作る
 on:
   workflow_dispatch:
+  workflow_run:                 # 地図データ(市区町村の一覧を含む)を作ったあとにも作り直す
+    workflows: ["地図データを作る"]
+    types: [completed]
   push:
     branches: [main]
     paths:
