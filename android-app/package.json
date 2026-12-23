@@ -1,0 +1,23 @@
+{
+  "name": "parking-check-android",
+  "private": true,
+  "version": "0.1.0",
+  "description": "駐車チェック地図 Androidアプリ(Capacitor)",
+  "scripts": {
+    "www": "node build-www.mjs",
+    "sync": "npm run www && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.2",
+    "@capacitor/core": "8.7.2",
+    "@capacitor/filesystem": "8.1.7",
+    "@capacitor/share": "8.0.4",
+    "@capacitor/local-notifications": "8.3.2",
+    "@capacitor-community/in-app-review": "8.0.0",
+    "capacitor-plugin-cdv-purchase": "13.20.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.2",
+    "esbuild": "^0.25.0"
+  }
+}

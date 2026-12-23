@@ -383,8 +383,8 @@ function renderResult(res,est){
 let TMR=null;try{TMR=JSON.parse(localStorage.getItem('pc_timer')||'null')}catch(e){}
 function beep(){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;const a=new A(),o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.value=.2;o.start();o.stop(a.currentTime+.6)}
 function ring(t){try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300])}catch(e){}try{beep()}catch(e){}try{if(window.Notification&&Notification.permission==='granted')new Notification('駐車チェック地図',{body:t})}catch(e){}}
-function startTimer(min,label){TMR={end:Date.now()+min*60000,min,label};try{localStorage.setItem('pc_timer',JSON.stringify(TMR))}catch(e){}try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch(e){}tick()}
-function stopTimer(){if(TMR&&TMR.done)setTimeout(()=>maybeReview('timer'),1500);TMR=null;try{localStorage.removeItem('pc_timer')}catch(e){}tick()}
+function startTimer(min,label){TMR={end:Date.now()+min*60000,min,label};if(APP&&APP.notifyAt)APP.notifyAt(TMR.end,'駐車チェック地図',label+'の時間です').catch(()=>{});try{localStorage.setItem('pc_timer',JSON.stringify(TMR))}catch(e){}try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch(e){}tick()}
+function stopTimer(){if(APP&&APP.cancelNotify)APP.cancelNotify();if(TMR&&TMR.done)setTimeout(()=>maybeReview('timer'),1500);TMR=null;try{localStorage.removeItem('pc_timer')}catch(e){}tick()}
 function tick(){const el=$('timerBar');if(!el)return;if(!TMR){el.hidden=true;return}el.hidden=false;const left=TMR.end-Date.now();
  if(left<=0){if(!TMR.done){TMR.done=1;ring(TMR.label+'の時間です')}setTB(el,TMR.label+': 時間です','');return}
  const warn=TMR.min>=15?5:1;if(!TMR.warned&&TMR.min>warn&&left<=warn*60000){TMR.warned=1;ring(`${TMR.label}: あと${warn}分`)}
@@ -988,7 +988,9 @@ function exportData(){
  const sites=LS('pc_sites',[]),parked=LS('pc_parked',[]);
  if(!sites.length&&!parked.length){bkMsg('書き出すものがまだありません。');return}
  const d=new Date(),name=`parking-check-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.json`;
- const blob=new Blob([JSON.stringify({app:'parking-check',v:1,at:Date.now(),sites,parked})],{type:'application/json'});
+ const text=JSON.stringify({app:'parking-check',v:1,at:Date.now(),sites,parked});
+ if(APP&&APP.saveFile){APP.saveFile(name,text).then(()=>bkMsg(`「${name}」を書き出しました(現場${sites.length}件・記録${parked.length}件)。新しいスマホでは「ファイルから読み込む」でこのファイルを選んでください。`)).catch(()=>bkMsg('書き出せませんでした。'));return}
+ const blob=new Blob([text],{type:'application/json'});
  const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);
  bkMsg(`「${name}」を書き出しました(現場${sites.length}件・記録${parked.length}件)。スマホなら「ダウンロード」フォルダに入ります。新しいスマホでは「ファイルから読み込む」でこのファイルを選んでください。`);
 }
