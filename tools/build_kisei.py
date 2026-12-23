@@ -9,6 +9,8 @@ from collections import defaultdict, Counter
 PAGE = "https://www.jartic.or.jp/service/opendata/"
 BASE = "https://www.jartic.or.jp"
 BBOX = (34.85, 138.38, 37.16, 140.88)        # 南, 西, 北, 東(関東1都6県、島しょ部を除く)
+ALIASES = {"gunma": ["gumma", "gunnma"], "tochigi": ["totigi"], "chiba": ["tiba"]}
+MISSING = []
 PREFS = ["tokyo", "kanagawa", "saitama", "chiba", "ibaraki", "tochigi", "gunma"]
 CODES = {65: "駐停車禁止", 115: "駐車禁止", 72: "時間制限駐車区間", 70: "駐車可", 71: "停車可"}
 # 列番号(説明書 k_2.1 の NO、1始まり)
@@ -42,6 +44,7 @@ def zip_urls(prefs):
     try:
         html = get(PAGE).decode("utf-8", "replace")
         m = re.search(r"/d/opendata/(\d{12})/typeD_", html)
+        print("ページにあるファイル名:", sorted(set(re.findall(r"typeD_([a-z]+)\.zip", html))))
         if m:
             stamp = m.group(1)
     except Exception as e:
@@ -203,8 +206,18 @@ def main(out, prefs):
     tiles = defaultdict(list)
     total = 0
     for p, (url, stamp) in urls.items():
-        print("取得:", url)
-        for rec in records(read_zip(get(url))):
+        blob = None
+        for alt in [url] + [url.replace(f"typeD_{p}.zip", f"typeD_{n}.zip") for n in ALIASES.get(p, [])]:
+            print("取得:", alt)
+            try:
+                blob = get(alt)
+                break
+            except Exception as e:
+                print("  取れませんでした:", e)
+        if blob is None:
+            MISSING.append(p)
+            continue
+        for rec in records(read_zip(blob)):
             total += 1
             pts = [q for part in rec["g"] for q in part]
             for key in tiles_of(pts):
@@ -247,6 +260,10 @@ def main(out, prefs):
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, separators=(",", ":"))
     print("規制", total, "件 / タイル", len(tiles), "/", month)
+    if MISSING:
+        print("::warning::取れなかった県:", ", ".join(MISSING))
+    if len(MISSING) == len(prefs):
+        raise SystemExit("どの県のデータも取れませんでした")
 
 
 if __name__ == "__main__":
