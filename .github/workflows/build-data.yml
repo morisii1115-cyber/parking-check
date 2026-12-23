@@ -42,7 +42,8 @@ jobs:
           du -sh data/* && find data -type f | wc -l
           git diff --cached --quiet && exit 0
           git commit -m "地図データを更新"
-          git push
+          # 作っている間に別の変更が入っていたら、その上に載せ直してから送る
+          for i in 1 2 3; do git push && break; git pull --rebase origin "${GITHUB_REF_NAME}"; done
       - name: ページを更新
         env:
           GH_TOKEN: ${{ github.token }}
