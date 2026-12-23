@@ -10,8 +10,7 @@ const OUT = 'shots/store/'; mkdirSync(OUT + 'raw', { recursive: true });
 // 候補の地点(都内の住宅街・現場になりそうな所)。全部撮ってから選ぶ
 const PTS = (process.env.STORE_POINTS || [
   '大手町,35.68680,139.76390', '神田錦町,35.69290,139.76113', '日本橋,35.68390,139.77390', '三軒茶屋,35.64360,139.67050',
-  '阿佐ヶ谷,35.70400,139.63600', '蒲田,35.56200,139.71600', '豊洲,35.65450,139.79600', '西新宿,35.69100,139.69500',
-  '練馬,35.73500,139.65200', '錦糸町,35.69620,139.81400'].join(';')).split(';').map(s => { const [n, a, b] = s.split(','); return { n, lat: +a, lon: +b }; });
+  '練馬,35.73500,139.65200'].join(';')).split(';').map(s => { const [n, a, b] = s.split(','); return { n, lat: +a, lon: +b }; });
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const ctx = await browser.newContext({ viewport: { width: 405, height: 720 }, deviceScaleFactor: 8 / 3, isMobile: true, hasTouch: true, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
 const now = Date.now();
@@ -27,9 +26,10 @@ const report = [];
 async function open(p, extra = '') {
   const page = await ctx.newPage();
   page.on('dialog', d => d.dismiss());
-  await page.goto(`${base}?ll=${p.lat},${p.lon}&z=17&s=${now}${extra}`, { waitUntil: 'networkidle', timeout: 60000 }).catch(e => console.log('goto', e.message));
+  await page.goto(`${base}?ll=${p.lat},${p.lon}&z=17&s=${now}${extra}`, { waitUntil: 'load', timeout: 60000 }).catch(e => console.log('goto', e.message));
   await page.addStyleTag({ content: CLEAN });
-  await page.waitForTimeout(7000);
+  await page.waitForFunction(() => /周辺データ/.test(document.getElementById('result')?.innerText || ''), null, { timeout: 40000 }).catch(() => console.log('判定が出ない', p.n));
+  await page.waitForTimeout(3000);
   await page.fill('#dt', '2026-12-23'); await page.dispatchEvent('#dt', 'change');
   await page.fill('#tm', '10:30'); await page.dispatchEvent('#tm', 'change');
   await page.evaluate(() => document.activeElement && document.activeElement.blur());
