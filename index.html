@@ -904,7 +904,7 @@ $('result').addEventListener('click',async e=>{
  try{
   if(b.dataset.pay==='buy'){if(await APP.buy(pid(b.dataset.code))){await syncOwned();again()}}
   else{await syncOwned(await APP.restore());again()}
- }catch(err){alert('購入できませんでした。時間をおいてもう一度試してください。')}
+ }catch(err){alert('購入できませんでした。Google Playから入れたアプリで、通信できる所でもう一度試してください。')}
  b.disabled=false;
 });
 /* うまく使えたあと(タイマーを最後まで使った・現場を保存した)に、Google Playの評価画面を出す。

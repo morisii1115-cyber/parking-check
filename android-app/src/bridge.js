@@ -12,18 +12,22 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 
 window.PC_DATA_BASE = __DATA_BASE__;   // データの置き場所(build-www.mjs で決める)
 
-let storeP = null;
-function ready() {
-  if (storeP) return storeP;
-  storeP = (async () => {
+// store.initialize は一度だけ呼ぶ。Google Play につながらない端末(試験用の端末、Playなし)では、エラーで返すか待たせ続けるので、15秒で区切る
+let initP = null;
+function init() {
+  if (!initP) initP = (async () => {
     const codes = Object.keys(await (await fetch('muni.json')).json());
     store.register(codes.map(c => ({ id: 'area_' + c, type: ProductType.NON_CONSUMABLE, platform: Platform.GOOGLE_PLAY })));
     // 受け取りの承認(acknowledge)をしないと、Google Play が3日後に自動で返金する
     store.when().approved(t => t.finish());
-    await store.initialize([Platform.GOOGLE_PLAY]);
-    return store;
+    return store.initialize([Platform.GOOGLE_PLAY]);
   })();
-  return storeP;
+  return initP;
+}
+async function ready() {
+  const errs = await Promise.race([init(), new Promise((_, ng) => setTimeout(() => ng(new Error('Google Play につながりません')), 15000))]);
+  if (errs && errs.length) throw new Error(errs.map(e => e.message).join(' / '));
+  return store;
 }
 const ownedIds = s => s.products.filter(p => p.owned).map(p => p.id);
 
