@@ -1,0 +1,52 @@
+name: Androidアプリを点検する
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Androidアプリを作る"]
+    types: [completed]
+  push:
+    branches: [main]
+    paths:
+      - "tools/app_check.sh"
+      - "tools/app_check.mjs"
+      - ".github/workflows/android-check.yml"
+permissions:
+  contents: write
+concurrency:
+  group: android-check
+  cancel-in-progress: true
+jobs:
+  check:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 点検の道具を入れる
+        run: npm i --no-save playwright@1 >/dev/null
+      - name: 試験用アプリを取ってくる
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download android-test -p parking-check-test.apk -O app.apk
+      - name: エミュレーターを使えるようにする
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: エミュレーターで点検する
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash tools/app_check.sh
+      - name: 結果を appcheck ブランチに置く
+        if: always()
+        run: |
+          cd appcheck && git init -q -b appcheck && git add . && git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "アプリの点検結果" \
+          && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" appcheck
