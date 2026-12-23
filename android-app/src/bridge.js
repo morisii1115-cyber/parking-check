@@ -46,12 +46,17 @@ window.PCApp = {
     const w = await Filesystem.writeFile({ path: name, data: text, directory: Directory.Cache, encoding: Encoding.UTF8 });
     await Share.share({ title: name, files: [w.uri], dialogTitle: '書き出したファイルの保存先' });
   },
+  // 時間どおりの通知(正確なアラーム)は、許可されているときだけ使う。
+  // 許可がないのに頼むと設定画面へ飛ぶので、そのときは少し遅れうる通知にして、画面のボタンで許可をもらう
   async notifyAt(at, title, body) {
     let perm = await LocalNotifications.checkPermissions();
     if (perm.display !== 'granted') perm = await LocalNotifications.requestPermissions();
-    if (perm.display !== 'granted') return;
+    if (perm.display !== 'granted') return { shown: false };
+    const exact = (await LocalNotifications.checkExactNotificationSetting()).exact_alarm === 'granted';
     await LocalNotifications.cancel({ notifications: [{ id: 1 }] }).catch(() => {});
-    await LocalNotifications.schedule({ notifications: [{ id: 1, title, body, schedule: { at: new Date(at), allowWhileIdle: true } }] });
+    await LocalNotifications.schedule({ notifications: [{ id: 1, title, body, isExactNotification: exact, schedule: { at: new Date(at), allowWhileIdle: true } }] });
+    return { shown: true, exact };
   },
+  async allowExact() { return (await LocalNotifications.changeExactNotificationSetting()).exact_alarm === 'granted'; },
   async cancelNotify() { await LocalNotifications.cancel({ notifications: [{ id: 1 }] }).catch(() => {}); }
 };

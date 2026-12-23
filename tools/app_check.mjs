@@ -16,7 +16,7 @@ ws.addEventListener('message', e => {
   if (m.method === 'Runtime.exceptionThrown') errors.push('例外: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).slice(0, 300));
   if (m.method === 'Page.javascriptDialogOpening') { log('ダイアログ:', m.params.message.slice(0, 80)); send('Page.handleJavaScriptDialog', { accept: true }); }
 });
-const send = (method, params = {}) => new Promise(r => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const send = (method, params = {}) => new Promise(r => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); setTimeout(() => { if (wait.has(i)) { wait.delete(i); r({ result: { exceptionDetails: { text: '応答なし(20秒)' } } }); } }, 20000); });
 const ev = async expr => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.exceptionDetails ? 'ERR ' + r.result.exceptionDetails.text : r.result?.result?.value; };
 const click = sel => ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)return false;e.click();return true})()`);
 const text = () => ev(`document.getElementById('result').innerText.slice(0,400)`);
@@ -39,6 +39,7 @@ await ev(`document.getElementById('result').scrollIntoView()`); await sleep(1000
 log('判定欄', await text());
 log('タイマー', await click('[data-timer]')); await sleep(4000); shot('05_timer');
 log('タイマー表示', await ev(`document.getElementById('timerBar').innerText`));
+log('いま前に出ている画面', execSync(`adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' || true`).toString().trim());
 await click('[data-tstop]');
 await search('中央区銀座4'); shot('06_other_area'); log('判定欄', await text());
 log('購入ボタン', await click('[data-pay="buy"]')); await sleep(12000); shot('07_buy');

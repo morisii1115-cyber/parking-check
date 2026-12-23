@@ -52,7 +52,7 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--su
 ul.cau{margin:0 0 12px;padding-left:20px;font-size:15px}ul.cau li{margin:4px 0}
 .tmrs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.tmrs .b{min-height:40px;font-size:15px}
 details.more{margin:4px 0 8px}details.more summary{cursor:pointer;color:var(--sub);font-size:14px;padding:6px 0}
-#timerBar{position:fixed;left:10px;right:10px;bottom:10px;z-index:2000;background:#141a22;color:#fff;border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;box-shadow:0 2px 10px #0006}#timerBar[hidden]{display:none}#timerBar b{flex:1}#timerBar .b{min-height:36px;background:#fff;color:#141a22}
+#timerBar{position:fixed;left:10px;right:10px;bottom:10px;z-index:2000;background:#141a22;color:#fff;border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;box-shadow:0 2px 10px #0006}#timerBar[hidden]{display:none}#timerBar b{flex:1}#timerBar .b{min-height:36px;background:#fff;color:#141a22}#timerBar [data-exact]{background:#ffd54a;font-size:13px;padding:4px 8px}
 label.basesel{margin:8px 0 0;flex-direction:row;align-items:center;gap:8px}.basesel select{min-height:36px;font-size:14px;padding:4px 8px}
 
 .sbar{margin-bottom:8px}.sbar input{flex:1;min-width:0;font:500 16px "Noto Sans JP";min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px}
@@ -383,7 +383,7 @@ function renderResult(res,est){
 let TMR=null;try{TMR=JSON.parse(localStorage.getItem('pc_timer')||'null')}catch(e){}
 function beep(){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;const a=new A(),o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.value=.2;o.start();o.stop(a.currentTime+.6)}
 function ring(t){try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300])}catch(e){}try{beep()}catch(e){}try{if(window.Notification&&Notification.permission==='granted')new Notification('駐車チェック地図',{body:t})}catch(e){}}
-function startTimer(min,label){TMR={end:Date.now()+min*60000,min,label};if(APP&&APP.notifyAt)APP.notifyAt(TMR.end,'駐車チェック地図',label+'の時間です').catch(()=>{});try{localStorage.setItem('pc_timer',JSON.stringify(TMR))}catch(e){}try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch(e){}tick()}
+function startTimer(min,label){TMR={end:Date.now()+min*60000,min,label};if(APP&&APP.notifyAt)APP.notifyAt(TMR.end,'駐車チェック地図',label+'の時間です').then(r=>{if(TMR&&r&&r.exact===false){TMR.inexact=true;tick()}}).catch(()=>{});try{localStorage.setItem('pc_timer',JSON.stringify(TMR))}catch(e){}try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch(e){}tick()}
 function stopTimer(){if(APP&&APP.cancelNotify)APP.cancelNotify();if(TMR&&TMR.done)setTimeout(()=>maybeReview('timer'),1500);TMR=null;try{localStorage.removeItem('pc_timer')}catch(e){}tick()}
 function tick(){const el=$('timerBar');if(!el)return;if(!TMR){el.hidden=true;return}el.hidden=false;const left=TMR.end-Date.now();
  if(left<=0){if(!TMR.done){TMR.done=1;ring(TMR.label+'の時間です')}setTB(el,TMR.label+': 時間です','');return}
@@ -391,9 +391,11 @@ function tick(){const el=$('timerBar');if(!el)return;if(!TMR){el.hidden=true;ret
  const h=Math.floor(left/3600000),m=Math.floor(left%3600000/60000),sec=Math.floor(left%60000/1000);
  setTB(el,TMR.label,`あと${h?h+'時間':''}${m}分${String(sec).padStart(2,'0')}秒`)}
 /* 止めるボタンを毎秒作り直すとタップが抜けるので、文字だけ書き換える */
-function setTB(el,b,t){if(!el.querySelector('[data-tstop]')){el.innerHTML='<b></b><span></span><button class="b" data-tstop>止める</button>'}const B=el.querySelector('b'),S=el.querySelector('span');if(B.textContent!==b)B.textContent=b;if(S.textContent!==t)S.textContent=t;S.hidden=!t}
+function setTB(el,b,t){if(!el.querySelector('[data-tstop]')){el.innerHTML='<b></b><span></span><button class="b" data-exact hidden>時間どおり通知</button><button class="b" data-tstop>止める</button>'}const B=el.querySelector('b'),S=el.querySelector('span'),X=el.querySelector('[data-exact]');if(B.textContent!==b)B.textContent=b;if(S.textContent!==t)S.textContent=t;S.hidden=!t;const ix=!!(TMR&&TMR.inexact&&!TMR.done);if(X.hidden===ix)X.hidden=!ix}
 setInterval(tick,1000);
-document.addEventListener('click',e=>{const b=e.target.closest('[data-timer]');if(b){startTimer(+b.dataset.timer,b.dataset.tl);return}if(e.target.closest('[data-tstop]'))stopTimer()});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-timer]');if(b){startTimer(+b.dataset.timer,b.dataset.tl);return}if(e.target.closest('[data-tstop]'))stopTimer();
+ /* Android 12以降は「アラームとリマインダー」を許可しないと、画面を閉じたときの通知が数分遅れることがある */
+ if(e.target.closest('[data-exact]')&&APP&&APP.allowExact)APP.allowExact().then(ok=>{if(ok&&TMR){TMR.inexact=false;APP.notifyAt(TMR.end,'駐車チェック地図',TMR.label+'の時間です').catch(()=>{});tick()}})});
 const fineBox=(a,b,veh)=>`<h3>ここで違反すると(${['大型車','普通車','二輪・原付'][veh]})</h3><div class="fine"><div><b>${a[veh+1]},000円</b><span>${a[0]}</span></div><div><b>${b[veh+1]},000円</b><span>${b[0]}</span></div></div>`;
 
 /* ---------- サンプル街区(架空) ---------- */
@@ -754,7 +756,7 @@ async function runLive(lat,lon){
 function loadScript(src){return new Promise((ok,ng)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ng(new Error('読込失敗 '+src.split('/')[2]));document.head.appendChild(s)})}
 function loadCss(href){const l=document.createElement('link');l.rel='stylesheet';l.href=href;document.head.appendChild(l)}
 async function startLive(){
- useDay();if(APP){syncOwned();const pt=document.querySelector('[data-t="photo"]');if(pt)pt.hidden=true}
+ useDay();if(APP){syncOwned();const pt=document.querySelector('[data-t="photo"]');if(pt)pt.hidden=true;const hp=document.querySelector('header p');if(hp)hp.textContent='停めたい場所の規制と距離のルールを、その場でまとめて確認'}
  live=true;$('demo').style.display='none';$('live').style.display='block';$('layerBar').hidden=false;
  $('modeMsg').textContent='現在地か、地図をタップした地点を判定します。色の円は、赤が駐停車禁止、橙が駐車禁止の範囲の目安です。';
  try{await vectorMap.start();MAP=vectorMap;diag('地図: ベクトル')}
