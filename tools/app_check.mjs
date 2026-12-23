@@ -25,6 +25,8 @@ await send('Runtime.enable'); await send('Page.enable');
 log('PCApp', await ev('!!window.PCApp'), 'データの置き場所', await ev('window.PC_DATA_BASE'));
 log('診断', await ev(`document.getElementById('diag').textContent`));
 log('同意画面', await ev(`!!document.getElementById('consent')`));
+// 確認の窓(confirm/alert)は、Android の本物の窓が残らないように、ページの中で「OK」を押したことにする
+await ev(`window.confirm=m=>{console.warn('確認: '+m);return true};window.alert=m=>console.warn('お知らせ: '+m)`);
 log('同意', await click('#cOk')); await sleep(2000); shot('02_after_consent');
 log('判定欄', await text());
 const search = async q => {

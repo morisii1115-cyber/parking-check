@@ -19,5 +19,5 @@ else
   echo "WebView の点検用の口が見つかりません" | tee $OUT/steps.txt
 fi
 shot 99_end
-adb logcat -d | grep -E "Capacitor|chromium|AndroidRuntime|FATAL" | tail -300 > $OUT/logcat.txt
+adb logcat -d | grep -E "Capacitor|chromium|AndroidRuntime|FATAL|ActivityManager|ActivityTaskManager|WindowManager|parkingcheck" | tail -500 > $OUT/logcat.txt
 exit 0
